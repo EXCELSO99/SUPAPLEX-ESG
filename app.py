@@ -3450,6 +3450,914 @@ def ruta_instalacion_apk_parte_6():
             ],
         }
     )
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 7 DE 8 (FULL GRAFICA - BLOQUE 1)
+# ==============================================================================
+# Motor grafico retro en HTML5 Canvas de alta nitidez (renderizado de pixel
+# crisp / escalado DPI), sprites vectoriales de estilo Supaplex clasico:
+#   - Murphy (casco/cuerpo amarillo con detalles rojos, direccion y animacion)
+#   - Zonks (esferas metalicas grises/plateadas con brillo especular, sombra
+#     y movimiento/caida/rodadura)
+#   - Infotrones (nucleos de datos azules/cian brillantes con anillo interno)
+#   - Base (celdas de circuito/tierra retro con textura de puntos y relieve)
+#   - Muros y Muros Dorados (bloques estructurales con biselado clasico)
+#   - Salida / Puerto (indicador de estado bloqueada vs. abierta)
+#   - Snik Snak, Electron y Portales con animacion continua
+#   - HUD superior, controles tactiles para telefono, teclado y sincronizacion
+#     con backend/local con todos los niveles desbloqueados desde el inicio.
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_SEPTIMA: int = 7
+NOMBRE_MODULO_GRAFICO_P7: str = "MOTOR_GRAFICO_CANVAS_SUPAPLEX_P7"
+
+
+@dataclass
+class ConfiguracionGraficaParte7:
+    parte: int
+    total_partes: int
+    modulo: str
+    nitidez_pixel_crisp: bool
+    soporte_dpr_dinamico: bool
+    soporte_teclado: bool
+    soporte_tactil_movil: bool
+    todos_niveles_desbloqueados: bool
+    paleta_clasica: Dict[str, str]
+    rutas_graficas_p7: List[str]
+
+
+PALETA_SUPAPLEX_NITIDA_P7: Dict[str, str] = {
+    "fondo_pantalla": "#05070D",
+    "panel_superior": "#0D1322",
+    "borde_retro": "#273552",
+    "vacio": "#070A12",
+    "muro_claro": "#7B879C",
+    "muro_base": "#485266",
+    "muro_oscuro": "#232936",
+    "muro_dorado_claro": "#FACC15",
+    "muro_dorado_base": "#B47B1E",
+    "muro_dorado_oscuro": "#633E08",
+    "base_tierra_claro": "#9A5B2E",
+    "base_tierra_base": "#6E3D1C",
+    "base_tierra_oscuro": "#3E200C",
+    "zonk_claro": "#F1F5F9",
+    "zonk_base": "#94A3B8",
+    "zonk_oscuro": "#334155",
+    "infotron_claro": "#7DD3FC",
+    "infotron_base": "#0EA5E9",
+    "infotron_oscuro": "#0369A1",
+    "murphy_amarillo": "#FACC15",
+    "murphy_sombra": "#CA8A04",
+    "murphy_rojo": "#EF4444",
+    "murphy_ojo": "#090D16",
+    "snik_snak_base": "#F97316",
+    "snik_snak_oscuro": "#9A3412",
+    "electron_base": "#38BDF8",
+    "electron_nucleo": "#E879F9",
+    "portal_base": "#C084FC",
+    "portal_nucleo": "#4C1D95",
+    "salida_cerrada": "#DC2626",
+    "salida_abierta": "#22C55E",
+}
+
+
+def construir_configuracion_grafica_p7() -> ConfiguracionGraficaParte7:
+    """Devuelve la configuracion grafica activa de la Parte 7."""
+    return ConfiguracionGraficaParte7(
+        parte=PARTE_SEPTIMA,
+        total_partes=TOTAL_PARTES_ACTUALIZADO,
+        modulo=NOMBRE_MODULO_GRAFICO_P7,
+        nitidez_pixel_crisp=True,
+        soporte_dpr_dinamico=True,
+        soporte_teclado=True,
+        soporte_tactil_movil=True,
+        todos_niveles_desbloqueados=TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        paleta_clasica=dict(PALETA_SUPAPLEX_NITIDA_P7),
+        rutas_graficas_p7=[
+            "/parte-7",
+            "/juego/graficos/config",
+            "/juego/graficos/visor",
+        ],
+    )
+
+
+def generar_html_visor_grafico_supaplex_p7(nivel_inicial: int = 1) -> str:
+    """Genera la pagina HTML5 + Canvas retro nitido estilo Supaplex para la Parte 7."""
+    nivel_seguro = parsear_entero_seguro(nivel_inicial, defecto=1, minimo=1)
+    definicion_ini, tablero_ini = cargar_tablero_nivel_supaplex(nivel_seguro)
+    catalogo_ini = listar_niveles_supaplex()
+
+    estado_bootstrap = {
+        "proyecto": PROYECTO_NOMBRE,
+        "codigo_interno": PROYECTO_CODIGO_INTERNO,
+        "parte_actual": PARTE_SEPTIMA,
+        "total_partes": TOTAL_PARTES_ACTUALIZADO,
+        "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        "nivel_actual": asdict(definicion_ini),
+        "tablero_inicial": asdict(tablero_ini),
+        "catalogo_niveles": catalogo_ini,
+        "paleta": PALETA_SUPAPLEX_NITIDA_P7,
+    }
+    json_bootstrap = json.dumps(estado_bootstrap, ensure_ascii=False).replace("</", "<\\/")
+
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0D1322" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>{PROYECTO_NOMBRE} — Parte 7 Full Grafica</title>
+  <style>
+    :root {{
+      --bg-main: #05070D;
+      --bg-panel: #0D1322;
+      --bg-card: #131C31;
+      --border-retro: #2A3B5E;
+      --text-main: #F8FAFC;
+      --text-dim: #94A3B8;
+      --accent-gold: #FACC15;
+      --accent-cyan: #38BDF8;
+      --accent-green: #22C55E;
+      --accent-red: #EF4444;
+    }}
+
+    * {{
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }}
+
+    html, body {{
+      margin: 0;
+      padding: 0;
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-family: "Courier New", Courier, monospace;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }}
+
+    .app-shell {{
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }}
+
+    .top-bar {{
+      background: var(--bg-panel);
+      border: 2px solid var(--border-retro);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }}
+
+    .brand-title {{
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--accent-gold);
+      letter-spacing: 0.5px;
+    }}
+
+    .brand-sub {{
+      font-size: 12px;
+      color: var(--accent-cyan);
+    }}
+
+    .hud-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 8px;
+    }}
+
+    .hud-box {{
+      background: var(--bg-panel);
+      border: 2px solid var(--border-retro);
+      border-radius: 6px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }}
+
+    .hud-label {{
+      font-size: 11px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }}
+
+    .hud-val {{
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-main);
+    }}
+
+    .hud-val.gold {{ color: var(--accent-gold); }}
+    .hud-val.cyan {{ color: var(--accent-cyan); }}
+    .hud-val.green {{ color: var(--accent-green); }}
+    .hud-val.red {{ color: var(--accent-red); }}
+
+    .controls-strip {{
+      background: var(--bg-panel);
+      border: 2px solid var(--border-retro);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      justify-content: space-between;
+    }}
+
+    .btn-group {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }}
+
+    select, button {{
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 6px;
+      border: 2px solid var(--border-retro);
+      background: var(--bg-card);
+      color: var(--text-main);
+      padding: 8px 12px;
+      cursor: pointer;
+    }}
+
+    button:hover, select:hover {{
+      border-color: var(--accent-cyan);
+    }}
+
+    button.primary {{
+      background: #1D4ED8;
+      border-color: #60A5FA;
+    }}
+
+    button.warn {{
+      background: #7C2D12;
+      border-color: #FB923C;
+    }}
+
+    button.success {{
+      background: #14532D;
+      border-color: #4ADE80;
+    }}
+
+    .stage-wrap {{
+      background: #04060B;
+      border: 3px solid var(--border-retro);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 320px;
+      position: relative;
+    }}
+
+    canvas#supaplexCanvas {{
+      display: block;
+      max-width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border: 2px solid #1E293B;
+      background: #070A12;
+    }}
+
+    .status-banner {{
+      margin-top: 8px;
+      width: 100%;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-retro);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 13px;
+      color: var(--accent-gold);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+
+    .dpad-area {{
+      background: var(--bg-panel);
+      border: 2px solid var(--border-retro);
+      border-radius: 8px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items: center;
+    }}
+
+    .dpad-cross {{
+      display: grid;
+      grid-template-columns: repeat(3, 64px);
+      grid-template-rows: repeat(3, 56px);
+      gap: 6px;
+      justify-content: center;
+    }}
+
+    .pad-btn {{
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      touch-action: manipulation;
+    }}
+
+    .pad-empty {{
+      visibility: hidden;
+    }}
+
+    .side-actions {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 150px;
+    }}
+
+    .legend-bar {{
+      background: var(--bg-panel);
+      border: 2px solid var(--border-retro);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }}
+
+    .legend-item {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+
+    .swatch {{
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1px solid rgba(255,255,255,0.25);
+      display: inline-block;
+    }}
+
+    @media (max-width: 680px) {{
+      .dpad-area {{
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }}
+      .side-actions {{
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+      }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div>
+        <div class="brand-title">{PROYECTO_NOMBRE} — PARTE 7 FULL GRAFICA</div>
+        <div class="brand-sub">Estetica Clasica Supaplex • Todos los Niveles Desbloqueados</div>
+      </div>
+      <div class="brand-sub" id="lblNivelInfo">LVL-01 • Inicio del Circuito</div>
+    </header>
+
+    <section class="hud-grid">
+      <div class="hud-box">
+        <span class="hud-label">Nivel Activo</span>
+        <span class="hud-val gold" id="hudNivel">1</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">Infotrones</span>
+        <span class="hud-val cyan" id="hudInfotrones">0 / 3</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">Salida / Puerto</span>
+        <span class="hud-val red" id="hudSalida">CERRADA</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">Movimientos</span>
+        <span class="hud-val" id="hudMovs">0</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">Estado Murphy</span>
+        <span class="hud-val green" id="hudEstado">VIVO</span>
+      </div>
+    </section>
+
+    <section class="controls-strip">
+      <div class="btn-group">
+        <label for="selNivel" style="font-size:12px;color:var(--text-dim);">Nivel:</label>
+        <select id="selNivel" aria-label="Selector de nivel desbloqueado"></select>
+        <button class="primary" id="btnNivelAnt">◀ Ant</button>
+        <button class="primary" id="btnNivelSig">Sig ▶</button>
+      </div>
+      <div class="btn-group">
+        <button class="warn" id="btnReiniciar">↻ Reiniciar Nivel</button>
+        <button class="success" id="btnGuardarSQL">💾 Guardar SQLite</button>
+      </div>
+    </section>
+
+    <main class="stage-wrap">
+      <canvas id="supaplexCanvas" width="512" height="256"></canvas>
+      <div class="status-banner">
+        <span id="txtMensajeEstado">Listo para jugar. Flechas o WASD / Botones tactiles.</span>
+        <span id="txtModoSync" style="color:var(--accent-cyan);">Motor Grafico P7 Activo</span>
+      </div>
+    </main>
+
+    <section class="dpad-area">
+      <div class="dpad-cross">
+        <div class="pad-empty"></div>
+        <button class="pad-btn" data-dir="UP" aria-label="Arriba">▲</button>
+        <div class="pad-empty"></div>
+        <button class="pad-btn" data-dir="LEFT" aria-label="Izquierda">◀</button>
+        <button class="pad-btn" data-dir="DOWN" aria-label="Abajo">▼</button>
+        <button class="pad-btn" data-dir="RIGHT" aria-label="Derecha">▶</button>
+      </div>
+      <div class="side-actions">
+        <button class="warn" id="btnReiniciarRapido">Reiniciar (R)</button>
+        <button id="btnZoomToggle">Nitidez: 32px</button>
+      </div>
+    </section>
+
+    <footer class="legend-bar">
+      <span class="legend-item"><i class="swatch" style="background:#FACC15;"></i>Murphy</span>
+      <span class="legend-item"><i class="swatch" style="background:#94A3B8;"></i>Zonk (cae/rueda/aplasta)</span>
+      <span class="legend-item"><i class="swatch" style="background:#0EA5E9;"></i>Infotron (nucleo/rueda)</span>
+      <span class="legend-item"><i class="swatch" style="background:#7A4928;"></i>Base</span>
+      <span class="legend-item"><i class="swatch" style="background:#5A6577;"></i>Muro</span>
+      <span class="legend-item"><i class="swatch" style="background:#B8862D;"></i>Muro Dorado</span>
+      <span class="legend-item"><i class="swatch" style="background:#F97316;"></i>Snik Snak</span>
+      <span class="legend-item"><i class="swatch" style="background:#38BDF8;"></i>Electron</span>
+      <span class="legend-item"><i class="swatch" style="background:#C084FC;"></i>Portal</span>
+      <span class="legend-item"><i class="swatch" style="background:#22C55E;"></i>Salida</span>
+    </footer>
+  </div>
+
+  <script>
+  (() => {{
+    const BOOT = {json_bootstrap};
+    const canvas = document.getElementById("supaplexCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let tileSize = 32;
+    let tablero = structuredClone(BOOT.tablero_inicial);
+    let nivelMeta = structuredClone(BOOT.nivel_actual);
+    let animTick = 0;
+
+    const selNivel = document.getElementById("selNivel");
+    const lblNivelInfo = document.getElementById("lblNivelInfo");
+    const hudNivel = document.getElementById("hudNivel");
+    const hudInfotrones = document.getElementById("hudInfotrones");
+    const hudSalida = document.getElementById("hudSalida");
+    const hudMovs = document.getElementById("hudMovs");
+    const hudEstado = document.getElementById("hudEstado");
+    const txtMensajeEstado = document.getElementById("txtMensajeEstado");
+    const txtModoSync = document.getElementById("txtModoSync");
+
+    function poblarSelectorNiveles() {{
+      selNivel.innerHTML = "";
+      (BOOT.catalogo_niveles || []).forEach((item) => {{
+        const opt = document.createElement("option");
+        opt.value = String(item.numero);
+        opt.textContent = `${{item.codigo}} - ${{item.titulo}} (Libre)`;
+        if (Number(item.numero) === Number(tablero.nivel_numero)) {{
+          opt.selected = true;
+        }}
+        selNivel.appendChild(opt);
+      }});
+    }}
+
+    function actualizarHUD() {{
+      const num = Number(tablero.nivel_numero || 1);
+      const rec = Number(tablero.infotrones_recolectados || 0);
+      const req = Number(tablero.infotrones_requeridos || 0);
+      const abierta = Boolean(tablero.salida_abierta);
+      const vivo = Boolean(tablero.murphy_vivo);
+      const ganada = Boolean(tablero.salida_alcanzada);
+
+      lblNivelInfo.textContent = `LVL-${{String(num).padStart(2, "0")}} • ${{tablero.titulo_nivel || nivelMeta.titulo || "Nivel"}}`;
+      hudNivel.textContent = String(num);
+      hudInfotrones.textContent = `${{rec}} / ${{req}}`;
+      hudSalida.textContent = abierta ? "ABIERTA" : "CERRADA";
+      hudSalida.className = `hud-val ${{abierta ? "green" : "red"}}`;
+      hudMovs.textContent = String(tablero.movimientos || 0);
+
+      if (ganada) {{
+        hudEstado.textContent = "COMPLETADO";
+        hudEstado.className = "hud-val green";
+      }} else if (!vivo) {{
+        hudEstado.textContent = "ELIMINADO";
+        hudEstado.className = "hud-val red";
+      }} else {{
+        hudEstado.textContent = "VIVO";
+        hudEstado.className = "hud-val green";
+      }}
+
+      txtMensajeEstado.textContent = tablero.mensaje_estado || "Listo.";
+      if (selNivel.querySelector(`option[value="${{num}}"]`)) {{
+        selNivel.value = String(num);
+      }}
+    }}
+
+    function ajustarResolucionCanvas() {{
+      const filas = Number(tablero.filas || 6);
+      const cols = Number(tablero.columnas || 16);
+      const anchoLogico = cols * tileSize;
+      const altoLogico = filas * tileSize;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+      canvas.width = Math.max(1, Math.floor(anchoLogico * dpr));
+      canvas.height = Math.max(1, Math.floor(altoLogico * dpr));
+      canvas.style.width = `${{anchoLogico}}px`;
+      canvas.style.height = `${{altoLogico}}px`;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+    }}
+
+    function dibujarMuro(x, y, s, dorado) {{
+      const p = BOOT.paleta;
+      const cClaro = dorado ? p.muro_dorado_claro : p.muro_claro;
+      const cBase = dorado ? p.muro_dorado_base : p.muro_base;
+      const cOscuro = dorado ? p.muro_dorado_oscuro : p.muro_oscuro;
+
+      ctx.fillStyle = cBase;
+      ctx.fillRect(x, y, s, s);
+
+      ctx.fillStyle = cClaro;
+      ctx.fillRect(x, y, s, 3);
+      ctx.fillRect(x, y, 3, s);
+
+      ctx.fillStyle = cOscuro;
+      ctx.fillRect(x, y + s - 3, s, 3);
+      ctx.fillRect(x + s - 3, y, 3, s);
+
+      const b = Math.max(4, Math.floor(s * 0.22));
+      ctx.strokeStyle = cOscuro;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + b, y + b, s - b * 2, s - b * 2);
+    }}
+
+    function dibujarBase(x, y, s) {{
+      const p = BOOT.paleta;
+      ctx.fillStyle = p.base_tierra_base;
+      ctx.fillRect(x, y, s, s);
+
+      ctx.fillStyle = p.base_tierra_claro;
+      const step = Math.max(6, Math.floor(s / 4));
+      for (let dy = 3; dy < s - 2; dy += step) {{
+        for (let dx = 3; dx < s - 2; dx += step) {{
+          ctx.fillRect(x + dx, y + dy, 2, 2);
+        }}
+      }}
+
+      ctx.fillStyle = p.base_tierra_oscuro;
+      ctx.fillRect(x, y + s - 2, s, 2);
+      ctx.fillRect(x + s - 2, y, 2, s);
+    }}
+
+    function dibujarZonk(x, y, s) {{
+      const p = BOOT.paleta;
+      const cx = x + s * 0.5;
+      const cy = y + s * 0.5;
+      const r = s * 0.42;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = p.zonk_base;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = p.zonk_oscuro;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.28, cy - r * 0.28, r * 0.34, 0, Math.PI * 2);
+      ctx.fillStyle = p.zonk_claro;
+      ctx.fill();
+      ctx.restore();
+    }}
+
+    function dibujarInfotron(x, y, s, fase) {{
+      const p = BOOT.paleta;
+      const cx = x + s * 0.5;
+      const cy = y + s * 0.5;
+      const r = s * 0.40;
+      const pulso = 0.82 + 0.18 * Math.sin(fase * 0.14);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = p.infotron_base;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = p.infotron_oscuro;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.56 * pulso, 0, Math.PI * 2);
+      ctx.fillStyle = p.infotron_claro;
+      ctx.fill();
+      ctx.restore();
+    }}
+
+    function dibujarSalida(x, y, s, abierta, fase) {{
+      const p = BOOT.paleta;
+      const brillo = abierta ? (0.7 + 0.3 * Math.sin(fase * 0.2)) : 0.45;
+      ctx.save();
+      ctx.fillStyle = abierta ? p.salida_abierta : p.salida_cerrada;
+      ctx.globalAlpha = brillo;
+      ctx.fillRect(x + 3, y + 3, s - 6, s - 6);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#F8FAFC";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 4, y + 4, s - 8, s - 8);
+      ctx.restore();
+    }}
+
+    function dibujarPortal(x, y, s, fase) {{
+      const p = BOOT.paleta;
+      const cx = x + s * 0.5;
+      const cy = y + s * 0.5;
+      const r = s * 0.38;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = p.portal_base;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = p.portal_nucleo;
+      ctx.stroke();
+
+      const rot = fase * 0.15;
+      ctx.strokeStyle = "#F5D0FE";
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(rot) * r * 0.6, cy - Math.sin(rot) * r * 0.6);
+      ctx.lineTo(cx + Math.cos(rot) * r * 0.6, cy + Math.sin(rot) * r * 0.6);
+      ctx.stroke();
+      ctx.restore();
+    }}
+
+    function dibujarEnemigo(x, y, s, tipo, fase) {{
+      const p = BOOT.paleta;
+      const cx = x + s * 0.5;
+      const cy = y + s * 0.5;
+      const r = s * 0.40;
+      const esElectron = tipo === "X";
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = esElectron ? p.electron_base : p.snik_snak_base;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = esElectron ? p.electron_nucleo : p.snik_snak_oscuro;
+      ctx.stroke();
+
+      const ang = fase * (esElectron ? 0.35 : 0.2);
+      ctx.fillStyle = esElectron ? p.electron_nucleo : "#FEF08A";
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(ang) * r * 0.35, cy + Math.sin(ang) * r * 0.35, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }}
+
+    function dibujarMurphy(x, y, s, dir, fase) {{
+      const p = BOOT.paleta;
+      const cx = x + s * 0.5;
+      const cy = y + s * 0.5;
+      const r = s * 0.42;
+      const boca = 0.15 + 0.18 * Math.abs(Math.sin(fase * 0.25));
+
+      let angBase = 0;
+      if (dir === "RIGHT") angBase = 0;
+      else if (dir === "DOWN") angBase = Math.PI * 0.5;
+      else if (dir === "LEFT") angBase = Math.PI;
+      else if (dir === "UP") angBase = -Math.PI * 0.5;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, angBase + boca, angBase + Math.PI * 2 - boca);
+      ctx.closePath();
+      ctx.fillStyle = p.murphy_amarillo;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = p.murphy_sombra;
+      ctx.stroke();
+
+      // Detalle rojo clasico de Murphy
+      ctx.fillStyle = p.murphy_rojo;
+      ctx.fillRect(x + s * 0.28, y + s * 0.14, s * 0.44, Math.max(3, s * 0.12));
+
+      // Ojo
+      ctx.fillStyle = p.murphy_ojo;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(angBase - 0.5) * r * 0.35, cy + Math.sin(angBase - 0.5) * r * 0.35, Math.max(2, s * 0.07), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }}
+
+    function renderizarEscena() {{
+      animTick += 1;
+      const grilla = tablero.grilla || [];
+      const filas = grilla.length;
+      const cols = filas > 0 ? grilla[0].length : 0;
+
+      ctx.fillStyle = BOOT.paleta.vacio;
+      ctx.fillRect(0, 0, cols * tileSize, filas * tileSize);
+
+      for (let r = 0; r < filas; r++) {{
+        for (let c = 0; c < cols; c++) {{
+          const cel = grilla[r][c];
+          const x = c * tileSize;
+          const y = r * tileSize;
+
+          if (cel === "#") dibujarMuro(x, y, tileSize, false);
+          else if (cel === "=") dibujarMuro(x, y, tileSize, true);
+          else if (cel === ":") dibujarBase(x, y, tileSize);
+          else if (cel === "O") dibujarZonk(x, y, tileSize);
+          else if (cel === "*") dibujarInfotron(x, y, tileSize, animTick);
+          else if (cel === "E") dibujarSalida(x, y, tileSize, Boolean(tablero.salida_abierta), animTick);
+          else if (cel === "P") dibujarPortal(x, y, tileSize, animTick);
+          else if (cel === "S" || cel === "X") dibujarEnemigo(x, y, tileSize, cel, animTick);
+          else if (cel === "M") dibujarMurphy(x, y, tileSize, tablero.murphy_dir || "RIGHT", animTick);
+        }}
+      }}
+    }}
+
+    async function enviarDireccion(direccion) {{
+      try {{
+        const resp = await fetch("/juego/turno", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{
+            direccion: direccion,
+            ticks_fisica: 2,
+            tablero: tablero
+          }})
+        }});
+        const data = await resp.json();
+        if (data && data.ok && data.turno && data.turno.tablero) {{
+          tablero = data.turno.tablero;
+          actualizarHUD();
+          txtModoSync.textContent = "Turno sincronizado con servidor";
+          return;
+        }}
+      }} catch (_err) {{
+        txtModoSync.textContent = "Modo local offline activo";
+      }}
+      actualizarHUD();
+    }}
+
+    async function cargarNivelPorNumero(num) {{
+      const nivelNum = Math.max(1, Number(num) || 1);
+      try {{
+        const resp = await fetch(`/juego/niveles/${{nivelNum}}`);
+        const data = await resp.json();
+        if (data && data.ok && data.tablero) {{
+          tablero = data.tablero;
+          nivelMeta = data.nivel || {{ numero: nivelNum, titulo: `Nivel ${{nivelNum}}` }};
+          ajustarResolucionCanvas();
+          actualizarHUD();
+          txtModoSync.textContent = `Nivel ${{nivelNum}} cargado (Libre)`;
+        }}
+      }} catch (_err) {{
+        txtModoSync.textContent = "Sin conexion al cargar nivel remoto";
+      }}
+    }}
+
+    async function guardarPartidaActual() {{
+      try {{
+        const resp = await fetch("/juego/partida/guardar", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{
+            clave_partida: `nivel_${{tablero.nivel_numero}}_activo`,
+            tablero: tablero
+          }})
+        }});
+        const data = await resp.json();
+        if (data && data.ok) {{
+          txtModoSync.textContent = `Guardado en SQLite (Nivel ${{tablero.nivel_numero}})`;
+        }}
+      }} catch (_err) {{
+        txtModoSync.textContent = "No se pudo guardar en SQLite";
+      }}
+    }}
+
+    document.querySelectorAll("[data-dir]").forEach((btn) => {{
+      btn.addEventListener("click", () => enviarDireccion(btn.getAttribute("data-dir")));
+    }});
+
+    selNivel.addEventListener("change", (ev) => cargarNivelPorNumero(ev.target.value));
+    document.getElementById("btnNivelAnt").addEventListener("click", () => {{
+      const actual = Number(tablero.nivel_numero || 1);
+      cargarNivelPorNumero(actual > 1 ? actual - 1 : 12);
+    }});
+    document.getElementById("btnNivelSig").addEventListener("click", () => {{
+      const actual = Number(tablero.nivel_numero || 1);
+      cargarNivelPorNumero(actual + 1);
+    }});
+
+    const reiniciarFn = () => cargarNivelPorNumero(tablero.nivel_numero || 1);
+    document.getElementById("btnReiniciar").addEventListener("click", reiniciarFn);
+    document.getElementById("btnReiniciarRapido").addEventListener("click", reiniciarFn);
+    document.getElementById("btnGuardarSQL").addEventListener("click", guardarPartidaActual);
+
+    document.getElementById("btnZoomToggle").addEventListener("click", (ev) => {{
+      tileSize = tileSize === 32 ? 40 : (tileSize === 40 ? 24 : 32);
+      ev.target.textContent = `Nitidez: ${{tileSize}}px`;
+      ajustarResolucionCanvas();
+    }});
+
+    window.addEventListener("keydown", (ev) => {{
+      const key = ev.key;
+      if (key === "ArrowUp" || key === "w" || key === "W") {{
+        ev.preventDefault();
+        enviarDireccion("UP");
+      }} else if (key === "ArrowDown" || key === "s" || key === "S") {{
+        ev.preventDefault();
+        enviarDireccion("DOWN");
+      }} else if (key === "ArrowLeft" || key === "a" || key === "A") {{
+        ev.preventDefault();
+        enviarDireccion("LEFT");
+      }} else if (key === "ArrowRight" || key === "d" || key === "D") {{
+        ev.preventDefault();
+        enviarDireccion("RIGHT");
+      }} else if (key === "r" || key === "R") {{
+        ev.preventDefault();
+        reiniciarFn();
+      }}
+    }});
+
+    window.addEventListener("resize", ajustarResolucionCanvas);
+
+    poblarSelectorNiveles();
+    ajustarResolucionCanvas();
+    actualizarHUD();
+
+    function loopAnimacion() {{
+      renderizarEscena();
+      requestAnimationFrame(loopAnimacion);
+    }}
+    requestAnimationFrame(loopAnimacion);
+  }})();
+  </script>
+</body>
+</html>
+"""
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 7 (MOTOR GRAFICO Y VISOR CANVAS)
+# ==============================================================================
+
+@app.route("/parte-7", methods=["GET"])
+@app.route("/juego/graficos/config", methods=["GET"])
+def ruta_config_grafica_parte_7():
+    """Devuelve la configuracion y paleta del motor grafico de la Parte 7."""
+    cfg = construir_configuracion_grafica_p7()
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEPTIMA,
+            "total_partes": TOTAL_PARTES_ACTUALIZADO,
+            "configuracion_grafica": asdict(cfg),
+        }
+    )
+
+
+@app.route("/juego/graficos/visor", methods=["GET"])
+def ruta_visor_grafico_parte_7():
+    """Sirve el visor grafico HTML5 Canvas estilo Supaplex clasico."""
+    nivel_param = parsear_entero_seguro(request.args.get("nivel", "1"), defecto=1, minimo=1)
+    html = generar_html_visor_grafico_supaplex_p7(nivel_inicial=nivel_param)
+    return Response(html, mimetype="text/html; charset=utf-8")
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
