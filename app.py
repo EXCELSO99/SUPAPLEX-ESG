@@ -1360,6 +1360,391 @@ def ruta_tablero_prueba_parte_2():
             "ultima_accion": accion_res,
         }
     )
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 3 DE 7
+# ==============================================================================
+# Motor de gravedad clasica, rodadura lateral sobre piezas redondeadas
+# (Zonks e Infotrones), caida en cadena, aplastamiento de Murphy y enemigos,
+# y resolucion de ticks fisicos del tablero.
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_TERCERA: int = 3
+
+
+@dataclass
+class EventoFisicoTick:
+    tipo_evento: str
+    fila_origen: int
+    col_origen: int
+    fila_destino: int
+    col_destino: int
+    entidad: str
+    detalle: str
+
+
+@dataclass
+class ResultadoTickFisico:
+    ok: bool
+    ticks_ejecutados: int
+    hubo_cambios: bool
+    zonks_movidos: int
+    infotrones_movidos: int
+    aplastamientos_enemigos: int
+    murphy_aplastado: bool
+    eventos: List[Dict[str, Any]]
+    tablero: Dict[str, Any]
+
+
+def _es_soporte_solido_para_caida(codigo: str) -> bool:
+    """Determina si una celda impide que un Zonk o Infotron siga cayendo."""
+    return codigo in (
+        CELDA_MURO,
+        CELDA_MURO_DORADO,
+        CELDA_BASE,
+        CELDA_ZONK,
+        CELDA_INFOTRON,
+        CELDA_MURPHY,
+        CELDA_SALIDA,
+        CELDA_PORTAL,
+    )
+
+
+def _puede_rodar_desde_celda(codigo: str) -> bool:
+    """En Supaplex, Zonks e Infotrones ruedan sobre superficies redondeadas."""
+    return codigo in ENTIDADES_REDONDEADAS_PARA_RODAR
+
+
+def _eliminar_enemigo_en_coordenada(
+    tablero: EstadoTableroSupaplex,
+    fila: int,
+    col: int,
+) -> Optional[str]:
+    """Marca como eliminado un enemigo en `(fila, col)` y retorna su tipo."""
+    tipo_eliminado: Optional[str] = None
+    for enemigo in tablero.enemigos:
+        if (
+            bool(enemigo.get("vivo", True))
+            and int(enemigo.get("fila", -1)) == fila
+            and int(enemigo.get("columna", -1)) == col
+        ):
+            enemigo["vivo"] = False
+            tipo_eliminado = str(enemigo.get("tipo") or CELDA_SNIK_SNAK)
+            tablero.enemigos_eliminados += 1
+            break
+    return tipo_eliminado
+
+
+def _aplicar_aplastamiento_en_destino(
+    tablero: EstadoTableroSupaplex,
+    entidad_cayendo: str,
+    fila_dest: int,
+    col_dest: int,
+    eventos: List[EventoFisicoTick],
+) -> Tuple[bool, int, int]:
+    """Resuelve aplastamiento sobre Murphy o enemigos cuando una pieza cae."""
+    celda_actual_dest = obtener_celda_segura(tablero.grilla, fila_dest, col_dest)
+    murphy_aplastado = False
+    zonks_mov = 0
+    infos_mov = 0
+
+    if celda_actual_dest == CELDA_MURPHY or (
+        tablero.murphy_vivo and tablero.murphy_fila == fila_dest and tablero.murphy_col == col_dest
+    ):
+        tablero.murphy_vivo = False
+        murphy_aplastado = True
+        tablero.mensaje_estado = f"Murphy fue aplastado por un {entidad_cayendo}."
+        eventos.append(
+            EventoFisicoTick(
+                tipo_evento="aplastamiento_murphy",
+                fila_origen=fila_dest - 1,
+                col_origen=col_dest,
+                fila_destino=fila_dest,
+                col_destino=col_dest,
+                entidad=entidad_cayendo,
+                detalle="Murphy quedo bajo la trayectoria de caida.",
+            )
+        )
+
+    if celda_actual_dest in ENEMIGOS_MOVILES:
+        tipo_enemigo = _eliminar_enemigo_en_coordenada(tablero, fila_dest, col_dest) or celda_actual_dest
+        if tipo_enemigo == CELDA_ELECTRON:
+            establecer_celda_segura(tablero.grilla, fila_dest, col_dest, CELDA_INFOTRON)
+            infos_mov += 1
+            detalle_muerte = "Electron destruido y convertido en Infotron."
+        else:
+            establecer_celda_segura(tablero.grilla, fila_dest, col_dest, entidad_cayendo)
+            if entidad_cayendo == CELDA_ZONK:
+                zonks_mov += 1
+            else:
+                infos_mov += 1
+            detalle_muerte = f"Enemigo {tipo_enemigo} aplastado."
+
+        eventos.append(
+            EventoFisicoTick(
+                tipo_evento="aplastamiento_enemigo",
+                fila_origen=fila_dest - 1,
+                col_origen=col_dest,
+                fila_destino=fila_dest,
+                col_destino=col_dest,
+                entidad=entidad_cayendo,
+                detalle=detalle_muerte,
+            )
+        )
+        return murphy_aplastado, zonks_mov, infos_mov
+
+    establecer_celda_segura(tablero.grilla, fila_dest, col_dest, entidad_cayendo)
+    if entidad_cayendo == CELDA_ZONK:
+        zonks_mov += 1
+        tablero.zonks_caidos += 1
+    elif entidad_cayendo == CELDA_INFOTRON:
+        infos_mov += 1
+
+    return murphy_aplastado, zonks_mov, infos_mov
+
+
+def _intentar_rodar_pieza(
+    tablero: EstadoTableroSupaplex,
+    fila: int,
+    col: int,
+    entidad: str,
+    marcado_movido: List[List[bool]],
+    eventos: List[EventoFisicoTick],
+) -> Tuple[bool, int, int, bool]:
+    """Intenta hacer rodar un Zonk o Infotron hacia izquierda o derecha."""
+    soporte_abajo = obtener_celda_segura(tablero.grilla, fila + 1, col)
+    if not _puede_rodar_desde_celda(soporte_abajo):
+        return False, 0, 0, False
+
+    for dc_lado in (-1, 1):
+        col_lado = col + dc_lado
+        if not dentro_de_tablero(fila, col_lado, tablero.filas, tablero.columnas):
+            continue
+
+        celda_lado = obtener_celda_segura(tablero.grilla, fila, col_lado)
+        celda_diagonal_abajo = obtener_celda_segura(tablero.grilla, fila + 1, col_lado)
+
+        if celda_lado == CELDA_VACIO and celda_diagonal_abajo == CELDA_VACIO:
+            establecer_celda_segura(tablero.grilla, fila, col, CELDA_VACIO)
+            establecer_celda_segura(tablero.grilla, fila, col_lado, entidad)
+            marcado_movido[fila][col_lado] = True
+
+            direccion_txt = "IZQUIERDA" if dc_lado < 0 else "DERECHA"
+            eventos.append(
+                EventoFisicoTick(
+                    tipo_evento="rodadura_lateral",
+                    fila_origen=fila,
+                    col_origen=col,
+                    fila_destino=fila,
+                    col_destino=col_lado,
+                    entidad=entidad,
+                    detalle=f"{entidad} rodo hacia {direccion_txt} sobre {soporte_abajo}.",
+                )
+            )
+            z_inc = 1 if entidad == CELDA_ZONK else 0
+            i_inc = 1 if entidad == CELDA_INFOTRON else 0
+            return True, z_inc, i_inc, False
+
+    return False, 0, 0, False
+
+
+def ejecutar_tick_fisico_tablero(
+    tablero: EstadoTableroSupaplex,
+    pasos: int = 1,
+) -> ResultadoTickFisico:
+    """Avanza uno o varios ticks de gravedad, rodadura y aplastamiento."""
+    pasos_seguros = parsear_entero_seguro(pasos, defecto=1, minimo=1, maximo=128)
+    eventos_totales: List[Dict[str, Any]] = []
+
+    ticks_reales = 0
+    hubo_cambios_global = False
+    total_zonks = 0
+    total_infos = 0
+    total_aplastamientos = 0
+    murphy_aplastado_global = False
+
+    for _ in range(pasos_seguros):
+        ticks_reales += 1
+        cambio_en_tick = False
+        marcado_movido = [[False for _ in range(tablero.columnas)] for _ in range(tablero.filas)]
+
+        # Recorremos de abajo hacia arriba para resolver caidas de forma ordenada
+        for r in range(tablero.filas - 2, -1, -1):
+            for c in range(tablero.columnas):
+                if marcado_movido[r][c]:
+                    continue
+
+                entidad = obtener_celda_segura(tablero.grilla, r, c)
+                if entidad not in ENTIDADES_QUE_CAEN_POR_GRAVEDAD:
+                    continue
+
+                celda_abajo = obtener_celda_segura(tablero.grilla, r + 1, c)
+                if celda_abajo == CELDA_VACIO:
+                    establecer_celda_segura(tablero.grilla, r, c, CELDA_VACIO)
+                    aplasto_m, z_m, i_m = _aplicar_aplastamiento_en_destino(
+                        tablero=tablero,
+                        entidad_cayendo=entidad,
+                        fila_dest=r + 1,
+                        col_dest=c,
+                        eventos=[],
+                    )
+                    if aplasto_m:
+                        murphy_aplastado_global = True
+                    if celda_abajo != CELDA_VACIO:
+                        total_aplastamientos += 1
+                    total_zonks += z_m
+                    total_infos += i_m
+                    marcado_movido[r + 1][c] = True
+                    cambio_en_tick = True
+                    eventos_totales.append(
+                        asdict(
+                            EventoFisicoTick(
+                                tipo_evento="caida_gravedad",
+                                fila_origen=r,
+                                col_origen=c,
+                                fila_destino=r + 1,
+                                col_destino=c,
+                                entidad=entidad,
+                                detalle=f"{entidad} cayo una celda por gravedad.",
+                            )
+                        )
+                    )
+                elif celda_abajo in ENEMIGOS_MOVILES:
+                    establecer_celda_segura(tablero.grilla, r, c, CELDA_VACIO)
+                    aplasto_m, z_m, i_m = _aplicar_aplastamiento_en_destino(
+                        tablero=tablero,
+                        entidad_cayendo=entidad,
+                        fila_dest=r + 1,
+                        col_dest=c,
+                        eventos=[],
+                    )
+                    if aplasto_m:
+                        murphy_aplastado_global = True
+                    total_aplastamientos += 1
+                    total_zonks += z_m
+                    total_infos += i_m
+                    marcado_movido[r + 1][c] = True
+                    cambio_en_tick = True
+                    eventos_totales.append(
+                        asdict(
+                            EventoFisicoTick(
+                                tipo_evento="aplastamiento_enemigo",
+                                fila_origen=r,
+                                col_origen=c,
+                                fila_destino=r + 1,
+                                col_destino=c,
+                                entidad=entidad,
+                                detalle=f"{entidad} aplasto un enemigo en ({r + 1}, {c}).",
+                            )
+                        )
+                    )
+                else:
+                    ev_rodar: List[EventoFisicoTick] = []
+                    rodo, z_r, i_r, aplasto_r = _intentar_rodar_pieza(
+                        tablero=tablero,
+                        fila=r,
+                        col=c,
+                        entidad=entidad,
+                        marcado_movido=marcado_movido,
+                        eventos=ev_rodar,
+                    )
+                    if rodo:
+                        cambio_en_tick = True
+                        total_zonks += z_r
+                        total_infos += i_r
+                        if aplasto_r:
+                            murphy_aplastado_global = True
+                        for ev in ev_rodar:
+                            eventos_totales.append(asdict(ev))
+
+        if cambio_en_tick:
+            hubo_cambios_global = True
+        else:
+            break
+
+    return ResultadoTickFisico(
+        ok=True,
+        ticks_ejecutados=ticks_reales,
+        hubo_cambios=hubo_cambios_global,
+        zonks_movidos=total_zonks,
+        infotrones_movidos=total_infos,
+        aplastamientos_enemigos=total_aplastamientos,
+        murphy_aplastado=murphy_aplastado_global,
+        eventos=eventos_totales,
+        tablero=asdict(tablero),
+    )
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 3 (MOTOR DE GRAVEDAD Y RODADURA)
+# ==============================================================================
+
+@app.route("/parte-3", methods=["GET"])
+@app.route("/juego/fisica/estado", methods=["GET"])
+def ruta_fisica_estado_parte_3():
+    """Describe las reglas activas de gravedad, rodadura y aplastamiento."""
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_TERCERA,
+            "total_partes": TOTAL_PARTES,
+            "entidades_gravedad": list(ENTIDADES_QUE_CAEN_POR_GRAVEDAD),
+            "entidades_rodadura": list(ENTIDADES_REDONDEADAS_PARA_RODAR),
+            "rutas_parte_3": [
+                "/parte-3",
+                "/juego/fisica/estado",
+                "/juego/fisica/tick",
+            ],
+        }
+    )
+
+
+@app.route("/juego/fisica/tick", methods=["POST", "GET"])
+def ruta_fisica_tick_parte_3():
+    """Ejecuta ticks fisicos sobre un tablero enviado o uno de prueba."""
+    pasos = 1
+    tablero_dict: Optional[Dict[str, Any]] = None
+    lineas_mapa: Optional[List[str]] = None
+
+    if request.method == "POST":
+        datos = request.get_json(silent=True)
+        if isinstance(datos, dict):
+            pasos = parsear_entero_seguro(datos.get("pasos"), defecto=1, minimo=1, maximo=128)
+            if isinstance(datos.get("tablero"), dict):
+                tablero_dict = datos.get("tablero")
+            elif isinstance(datos.get("mapa"), list):
+                lineas_mapa = [str(x) for x in datos.get("mapa")]
+            elif isinstance(datos.get("mapa"), str):
+                lineas_mapa = datos.get("mapa").splitlines()
+    else:
+        pasos = parsear_entero_seguro(request.args.get("pasos"), defecto=1, minimo=1, maximo=128)
+
+    if tablero_dict is not None:
+        tablero = clonar_estado_tablero(tablero_dict)
+    else:
+        mapa_defecto = lineas_mapa or [
+            "##########",
+            "#M..O....#",
+            "#...O..*.#",
+            "#..:::...#",
+            "##########",
+        ]
+        tablero = construir_estado_tablero_desde_mapa(
+            lineas_mapa=mapa_defecto,
+            nivel_numero=1,
+            titulo_nivel="Simulacion Gravedad Parte 3",
+        )
+
+    resultado = ejecutar_tick_fisico_tablero(tablero=tablero, pasos=pasos)
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_TERCERA,
+            "resultado_fisica": asdict(resultado),
+        }
+    )
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
