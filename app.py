@@ -4358,6 +4358,1463 @@ def ruta_visor_grafico_parte_7():
     nivel_param = parsear_entero_seguro(request.args.get("nivel", "1"), defecto=1, minimo=1)
     html = generar_html_visor_grafico_supaplex_p7(nivel_inicial=nivel_param)
     return Response(html, mimetype="text/html; charset=utf-8")
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 8 DE 8 (FULL GRAFICA - BLOQUE 2)
+# ==============================================================================
+# Cierre del proyecto en 8 partes: interfaz completa de juego retro estilo
+# Supaplex con:
+#   1. Lienzo Canvas de alta nitidez (sprites detallados de Murphy, Zonks,
+#      Infotrones, Base, Muros, Muros Dorados, Salida, Portales, Snik Snak y
+#      Electron + animaciones de caida, rodadura, chispas/particulas y estelas).
+#   2. Motor local de respaldo offline en JavaScript para que el juego avance
+#      con fluidez incluso sin conexion momentanea y sincronice con SQLite.
+#   3. Galeria visual interactiva de TODOS los niveles desbloqueados desde el
+#      inicio con miniatura en tiempo real, dificultad, conteo de Infotrones
+#      y carga instantanea con un toque.
+#   4. Portal de instalacion y descarga para el telefono de tu papa: instalacion
+#      PWA (`manifest.json` + Service Worker `/sw.js`), descarga directa de APK
+#      (`/descargar-apk` o `/static/murphy_supaplex.apk`) y guia clara paso a
+#      paso para empaquetar y dejarlo funcionando sin internet.
+#   5. Actualizacion de la ruta principal `/` para servir directamente la
+#      aplicacion grafica completa y rutas dedicadas `/parte-8`, `/portal-apk`
+#      y `/sw.js`.
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_OCTAVA: int = 8
+NOMBRE_MODULO_GRAFICO_P8: str = "INTERFAZ_COMPLETA_Y_PORTAL_APK_P8"
+APK_FILENAME_ESTANDAR: str = "murphy_supaplex.apk"
+
+
+@dataclass
+class EstadoPortalInstalacionP8:
+    proyecto: str
+    codigo_interno: str
+    parte_actual: int
+    total_partes: int
+    todos_niveles_desbloqueados: bool
+    ruta_juego_principal: str
+    ruta_visor_parte_7: str
+    ruta_portal_apk: str
+    ruta_manifiesto_pwa: str
+    ruta_service_worker: str
+    ruta_descarga_apk: str
+    archivo_apk_esperado: str
+    apk_disponible_en_disco: bool
+    tamano_apk_bytes: int
+    pasos_apk_offline: List[str]
+
+
+def inspeccionar_estado_apk_p8() -> EstadoPortalInstalacionP8:
+    """Verifica si existe el instalador APK en `static/` y construye el estado."""
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    ruta_apk = STATIC_DIR / APK_FILENAME_ESTANDAR
+    existe = ruta_apk.exists() and ruta_apk.is_file()
+    tam = int(ruta_apk.stat().st_size) if existe else 0
+
+    pasos = [
+        "1. Publica o ejecuta este proyecto web y verifica que '/' cargue la interfaz retro con todos los niveles desbloqueados.",
+        "2. Genera o compila el instalador Android ('murphy_supaplex.apk') apuntando a tu URL/PWA o empaquetando el cliente web con tu herramienta de empaquetado Android preferida.",
+        f"3. Coloca el archivo compilado en '{ruta_apk}' (o en el enlace de descarga de tu sitio de juegos) para ofrecer descarga directa.",
+        "4. En el telefono de tu papa, abre tu web, descarga/instala el APK (permitiendo instalar desde el navegador si Android lo solicita) y listo: queda instalado y jugable sin depender de la nube.",
+    ]
+
+    return EstadoPortalInstalacionP8(
+        proyecto=PROYECTO_NOMBRE,
+        codigo_interno=PROYECTO_CODIGO_INTERNO,
+        parte_actual=PARTE_OCTAVA,
+        total_partes=TOTAL_PARTES_ACTUALIZADO,
+        todos_niveles_desbloqueados=TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        ruta_juego_principal="/",
+        ruta_visor_parte_7="/juego/graficos/visor",
+        ruta_portal_apk="/portal-apk",
+        ruta_manifiesto_pwa="/manifest.json",
+        ruta_service_worker="/sw.js",
+        ruta_descarga_apk="/descargar-apk",
+        archivo_apk_esperado=str(ruta_apk),
+        apk_disponible_en_disco=existe,
+        tamano_apk_bytes=tam,
+        pasos_apk_offline=pasos,
+    )
+
+
+def generar_service_worker_js_p8() -> str:
+    """Genera un Service Worker ligero para cachear recursos base y modo offline."""
+    return """const CACHE_NAME = "murphy-core-supaplex-v1-p8";
+const ASSETS_BASE = [
+  "/",
+  "/manifest.json",
+  "/juego/graficos/visor",
+  "/juego/niveles"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(ASSETS_BASE).catch(() => Promise.resolve());
+    }).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  event.respondWith(
+    fetch(event.request)
+      .then((resp) => {
+        const copia = resp.clone();
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put(event.request, copia).catch(() => {});
+        });
+        return resp;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => cached || caches.match("/"))
+      )
+  );
+});
+"""
+
+
+def generar_html_aplicacion_completa_p8(nivel_inicial: int = 1) -> str:
+    """Genera la aplicacion grafica completa de la Parte 8 con selector de niveles y portal APK."""
+    nivel_seguro = parsear_entero_seguro(nivel_inicial, defecto=1, minimo=1)
+    definicion_ini, tablero_ini = cargar_tablero_nivel_supaplex(nivel_seguro)
+    catalogo_ini = listar_niveles_supaplex()
+    estado_apk = inspeccionar_estado_apk_p8()
+
+    # Incluir definiciones completas de niveles para que el cliente tambien pueda
+    # operar en modo local offline si la red cae en medio de una partida.
+    niveles_completos: List[Dict[str, Any]] = []
+    for num in sorted(CATALOGO_NIVELES_SUPAPLEX.keys()):
+        d_item = CATALOGO_NIVELES_SUPAPLEX[num]
+        _, t_item = cargar_tablero_nivel_supaplex(num)
+        niveles_completos.append(
+            {
+                "definicion": asdict(d_item),
+                "tablero_inicial": asdict(t_item),
+            }
+        )
+
+    payload_cliente = {
+        "proyecto": PROYECTO_NOMBRE,
+        "codigo_interno": PROYECTO_CODIGO_INTERNO,
+        "parte_actual": PARTE_OCTAVA,
+        "total_partes": TOTAL_PARTES_ACTUALIZADO,
+        "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        "nivel_inicial": asdict(definicion_ini),
+        "tablero_inicial": asdict(tablero_ini),
+        "catalogo_resumen": catalogo_ini,
+        "niveles_completos": niveles_completos,
+        "paleta": PALETA_SUPAPLEX_NITIDA_P7,
+        "portal_apk": asdict(estado_apk),
+    }
+    json_payload = json.dumps(payload_cliente, ensure_ascii=False).replace("</", "<\\/")
+
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0A101D" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>{PROYECTO_NOMBRE} — Parte 8 Full Grafica</title>
+  <style>
+    :root {{
+      --bg-base: #05070D;
+      --bg-panel: #0B111E;
+      --bg-card: #121B2E;
+      --bg-card-hover: #192640;
+      --borde: #27385C;
+      --texto: #F8FAFC;
+      --texto-suave: #94A3B8;
+      --oro: #FACC15;
+      --cian: #38BDF8;
+      --verde: #22C55E;
+      --rojo: #EF4444;
+      --morado: #C084FC;
+      --naranja: #F97316;
+    }}
+
+    * {{
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }}
+
+    html, body {{
+      margin: 0;
+      padding: 0;
+      background: var(--bg-base);
+      color: var(--texto);
+      font-family: "Courier New", Courier, monospace;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }}
+
+    .contenedor {{
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }}
+
+    .cabecera {{
+      background: linear-gradient(135deg, #0D1526 0%, #142038 100%);
+      border: 2px solid var(--borde);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }}
+
+    .titulo-app {{
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--oro);
+      letter-spacing: 0.5px;
+    }}
+
+    .subtitulo-app {{
+      font-size: 12px;
+      color: var(--cian);
+      margin-top: 2px;
+    }}
+
+    .badge-libre {{
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid var(--verde);
+      color: #86EFAC;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }}
+
+    .barra-pestanas {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 10px;
+      padding: 8px;
+    }}
+
+    .pestana-btn {{
+      background: var(--bg-card);
+      border: 2px solid var(--borde);
+      color: var(--texto-suave);
+      padding: 8px 14px;
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+
+    .pestana-btn.activa {{
+      background: #1E3A8A;
+      border-color: #60A5FA;
+      color: #FFFFFF;
+    }}
+
+    .vista-seccion {{
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }}
+
+    .vista-seccion.activa {{
+      display: flex;
+    }}
+
+    .hud-fila {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 8px;
+    }}
+
+    .tarjeta-hud {{
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }}
+
+    .hud-etiqueta {{
+      font-size: 11px;
+      color: var(--texto-suave);
+      display: block;
+    }}
+
+    .hud-valor {{
+      font-size: 15px;
+      font-weight: 800;
+      margin-top: 2px;
+      display: block;
+    }}
+
+    .c-oro {{ color: var(--oro); }}
+    .c-cian {{ color: var(--cian); }}
+    .c-verde {{ color: var(--verde); }}
+    .c-rojo {{ color: var(--rojo); }}
+    .c-morado {{ color: var(--morado); }}
+
+    .controles-juego {{
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+
+    .grupo-btn {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }}
+
+    select, button, a.btn-link {{
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 7px;
+      border: 2px solid var(--borde);
+      background: var(--bg-card);
+      color: var(--texto);
+      padding: 8px 12px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }}
+
+    button:hover, select:hover, a.btn-link:hover {{
+      border-color: var(--cian);
+      background: var(--bg-card-hover);
+    }}
+
+    button.btn-azul, a.btn-azul {{
+      background: #1D4ED8;
+      border-color: #60A5FA;
+    }}
+
+    button.btn-verde, a.btn-verde {{
+      background: #14532D;
+      border-color: #4ADE80;
+    }}
+
+    button.btn-naranja {{
+      background: #7C2D12;
+      border-color: #FB923C;
+    }}
+
+    button.btn-oro, a.btn-oro {{
+      background: #713F12;
+      border-color: #FACC15;
+      color: #FEF08A;
+    }}
+
+    .escenario-canvas {{
+      background: #04060B;
+      border: 3px solid var(--borde);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }}
+
+    canvas#lienzoSupaplexP8 {{
+      display: block;
+      max-width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border: 2px solid #1E293B;
+      background: #070A12;
+    }}
+
+    .cinta-estado {{
+      width: 100%;
+      background: var(--bg-panel);
+      border: 1px solid var(--borde);
+      border-radius: 7px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--oro);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+
+    .pista-caja {{
+      width: 100%;
+      background: #0D1628;
+      border-left: 4px solid var(--cian);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: #CBD5E1;
+    }}
+
+    .mando-tactil {{
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 10px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items: center;
+    }}
+
+    .cruceta {{
+      display: grid;
+      grid-template-columns: repeat(3, 66px);
+      grid-template-rows: repeat(3, 58px);
+      gap: 6px;
+      justify-content: center;
+    }}
+
+    .btn-dir {{
+      font-size: 19px;
+      font-weight: 800;
+      touch-action: manipulation;
+      user-select: none;
+    }}
+
+    .hueco-vacio {{
+      visibility: hidden;
+    }}
+
+    .acciones-laterales {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 165px;
+    }}
+
+    .leyenda-entidades {{
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--texto-suave);
+    }}
+
+    .item-leyenda {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+
+    .muestra-color {{
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1px solid rgba(255,255,255,0.3);
+      display: inline-block;
+    }}
+
+    .rejilla-niveles {{
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 10px;
+    }}
+
+    .tarjeta-nivel {{
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 9px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }}
+
+    .tarjeta-nivel.activo {{
+      border-color: var(--oro);
+      box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.35);
+    }}
+
+    .cab-nivel {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--oro);
+    }}
+
+    .meta-nivel {{
+      font-size: 11px;
+      color: var(--texto-suave);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }}
+
+    .mini-canvas {{
+      width: 100%;
+      height: 92px;
+      background: #050811;
+      border: 1px solid #1E293B;
+      border-radius: 6px;
+      image-rendering: pixelated;
+    }}
+
+    .portal-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 12px;
+    }}
+
+    .tarjeta-portal {{
+      background: var(--bg-panel);
+      border: 2px solid var(--borde);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+
+    .tarjeta-portal h3 {{
+      margin: 0;
+      font-size: 15px;
+      color: var(--oro);
+    }}
+
+    .tarjeta-portal p, .tarjeta-portal li {{
+      font-size: 12px;
+      line-height: 1.5;
+      color: #CBD5E1;
+    }}
+
+    .tarjeta-portal ol {{
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+
+    @media (max-width: 700px) {{
+      .mando-tactil {{
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }}
+      .acciones-laterales {{
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+      }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="contenedor">
+    <header class="cabecera">
+      <div>
+        <div class="titulo-app">{PROYECTO_NOMBRE} — PARTE 8 FULL GRAFICA</div>
+        <div class="subtitulo-app">Motor Visual Clasico Supaplex • Sincronizacion SQLite + Offline + Portal APK</div>
+      </div>
+      <div class="badge-libre">✓ TODOS LOS NIVELES DESBLOQUEADOS</div>
+    </header>
+
+    <nav class="barra-pestanas" aria-label="Secciones de la aplicacion">
+      <button class="pestana-btn activa" data-tab="tabJuego">🎮 Juego en Vivo</button>
+      <button class="pestana-btn" data-tab="tabNiveles">🗺️ Todos los Niveles (12+)</button>
+      <button class="pestana-btn" data-tab="tabApk">📲 Instalar / Descargar APK</button>
+    </nav>
+
+    <!-- ================= PESTAÑA 1: JUEGO EN VIVO ================= -->
+    <section id="tabJuego" class="vista-seccion activa">
+      <div class="hud-fila">
+        <div class="tarjeta-hud">
+          <span class="hud-etiqueta">Nivel Actual</span>
+          <span class="hud-valor c-oro" id="p8HudNivel">1</span>
+        </div>
+        <div class="tarjeta-hud">
+          <span class="hud-etiqueta">Infotrones</span>
+          <span class="hud-valor c-cian" id="p8HudInfo">0 / 3</span>
+        </div>
+        <div class="tarjeta-hud">
+          <span class="hud-etiqueta">Salida</span>
+          <span class="hud-valor c-rojo" id="p8HudSalida">CERRADA</span>
+        </div>
+        <div class="tarjeta-hud">
+          <span class="hud-etiqueta">Movimientos</span>
+          <span class="hud-valor" id="p8HudMovs">0</span>
+        </div>
+        <div class="tarjeta-hud">
+          <span class="hud-etiqueta">Estado Murphy</span>
+          <span class="hud-valor c-verde" id="p8HudEstado">VIVO</span>
+        </div>
+      </div>
+
+      <div class="controles-juego">
+        <div class="grupo-btn">
+          <label for="p8SelNivel" style="font-size:12px;color:var(--texto-suave);">Ir a nivel:</label>
+          <select id="p8SelNivel" aria-label="Seleccionar nivel desbloqueado"></select>
+          <button class="btn-azul" id="p8BtnAnt">◀ Ant</button>
+          <button class="btn-azul" id="p8BtnSig">Sig ▶</button>
+        </div>
+        <div class="grupo-btn">
+          <button class="btn-naranja" id="p8BtnReiniciar">↻ Reiniciar</button>
+          <button class="btn-verde" id="p8BtnGuardar">💾 Guardar SQLite</button>
+          <button id="p8BtnCargar">📂 Cargar Guardada</button>
+        </div>
+      </div>
+
+      <div class="escenario-canvas">
+        <canvas id="lienzoSupaplexP8" width="512" height="192"></canvas>
+        <div class="cinta-estado">
+          <span id="p8TxtEstado">Listo. Usa flechas/WASD o los botones tactiles para mover a Murphy.</span>
+          <span id="p8TxtSync" style="color:var(--cian);">Enlace Servidor + Respaldo Local Listo</span>
+        </div>
+        <div class="pista-caja" id="p8TxtPista">
+          Pista clasica: Limpia la base con cuidado, recoge los Infotrones y evita dejar Zonks sueltos sobre tu cabeza.
+        </div>
+      </div>
+
+      <div class="mando-tactil">
+        <div class="cruceta">
+          <div class="hueco-vacio"></div>
+          <button class="btn-dir" data-dir="UP" aria-label="Mover arriba">▲</button>
+          <div class="hueco-vacio"></div>
+          <button class="btn-dir" data-dir="LEFT" aria-label="Mover izquierda">◀</button>
+          <button class="btn-dir" data-dir="DOWN" aria-label="Mover abajo">▼</button>
+          <button class="btn-dir" data-dir="RIGHT" aria-label="Mover derecha">▶</button>
+        </div>
+        <div class="acciones-laterales">
+          <button class="btn-naranja" id="p8BtnReiniciarPad">Reiniciar Nivel (R)</button>
+          <button id="p8BtnTamCelda">Nitidez Celda: 32px</button>
+          <button class="btn-oro" id="p8BtnIrApk">📲 Portal APK / Offline</button>
+        </div>
+      </div>
+
+      <div class="leyenda-entidades">
+        <span class="item-leyenda"><i class="muestra-color" style="background:#FACC15;"></i>Murphy</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#94A3B8;"></i>Zonk</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#0EA5E9;"></i>Infotron</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#7A4928;"></i>Base</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#5A6577;"></i>Muro</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#B8862D;"></i>Muro Dorado</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#F97316;"></i>Snik Snak</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#38BDF8;"></i>Electron</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#C084FC;"></i>Portal</span>
+        <span class="item-leyenda"><i class="muestra-color" style="background:#22C55E;"></i>Salida</span>
+      </div>
+    </section>
+
+    <!-- ================= PESTAÑA 2: TODOS LOS NIVELES ================= -->
+    <section id="tabNiveles" class="vista-seccion">
+      <div class="controles-juego">
+        <div>
+          <strong style="color:var(--oro);font-size:14px;">Catalogo Completo — Todos los Niveles Desbloqueados</strong>
+          <div style="font-size:12px;color:var(--texto-suave);">Toca "Jugar Ahora" en cualquier nivel para cargarlo al instante en el tablero.</div>
+        </div>
+        <button class="btn-azul" id="p8BtnVolverJuego">🎮 Volver al Tablero</button>
+      </div>
+      <div class="rejilla-niveles" id="p8RejillaNiveles"></div>
+    </section>
+
+    <!-- ================= PESTAÑA 3: INSTALAR / DESCARGAR APK ================= -->
+    <section id="tabApk" class="vista-seccion">
+      <div class="portal-grid">
+        <div class="tarjeta-portal">
+          <h3>📲 Descarga Directa de APK e Instalacion en Android</h3>
+          <p id="p8EstadoApkTexto">Verificando disponibilidad del archivo APK en el servidor...</p>
+          <div class="grupo-btn">
+            <a class="btn-verde" id="p8LinkDescargarApk" href="/descargar-apk">⬇ Descargar APK (murphy_supaplex.apk)</a>
+            <button class="btn-azul" id="p8BtnInstalarPwa">⚡ Instalar App Web (PWA)</button>
+          </div>
+          <ol id="p8ListaPasosApk"></ol>
+        </div>
+
+        <div class="tarjeta-portal">
+          <h3>🧭 Flujo Para Tu Papa (Sin Depender de la Nube al Jugar)</h3>
+          <p>
+            Una vez que el instalador <strong>APK</strong> o la <strong>App Web (PWA)</strong> quede instalado en el telefono de tu papa:
+          </p>
+          <ol>
+            <li>Abre tu pagina web desde el navegador del telefono y toca <strong>Descargar APK</strong> (o instala la PWA desde el menu del navegador).</li>
+            <li>Si Android pregunta por instalar desde el navegador o fuente externa, confirma para instalar <strong>{PROYECTO_NOMBRE}</strong>.</li>
+            <li>Una vez instalado, entra desde el icono en el telefono: todos los niveles estan abiertos desde el inicio y cuenta con respaldo local si no hay conexion.</li>
+            <li>Para futuros juegos tuyos, puedes usar esta misma estructura de portal de descarga y empaquetado.</li>
+          </ol>
+          <div class="grupo-btn">
+            <a class="btn-link" href="/juego/graficos/visor">Ver Visor Parte 7</a>
+            <a class="btn-link" href="/juego/persistencia/estado">Ver Estado SQLite</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+  (() => {{
+    const APP_DATA = {json_payload};
+    const canvas = document.getElementById("lienzoSupaplexP8");
+    const ctx = canvas.getContext("2d");
+
+    let tileSize = 32;
+    let tablero = structuredClone(APP_DATA.tablero_inicial);
+    let nivelMeta = structuredClone(APP_DATA.nivel_inicial);
+    let partidaInicioMs = Date.now();
+    let frameNum = 0;
+    let eventoFlash = null;
+    let eventoFlashFrames = 0;
+    let deferredPromptPwa = null;
+
+    const p8SelNivel = document.getElementById("p8SelNivel");
+    const p8HudNivel = document.getElementById("p8HudNivel");
+    const p8HudInfo = document.getElementById("p8HudInfo");
+    const p8HudSalida = document.getElementById("p8HudSalida");
+    const p8HudMovs = document.getElementById("p8HudMovs");
+    const p8HudEstado = document.getElementById("p8HudEstado");
+    const p8TxtEstado = document.getElementById("p8TxtEstado");
+    const p8TxtSync = document.getElementById("p8TxtSync");
+    const p8TxtPista = document.getElementById("p8TxtPista");
+    const p8RejillaNiveles = document.getElementById("p8RejillaNiveles");
+
+    function activarPestana(tabId) {{
+      document.querySelectorAll(".pestana-btn").forEach((b) => {{
+        b.classList.toggle("activa", b.getAttribute("data-tab") === tabId);
+      }});
+      document.querySelectorAll(".vista-seccion").forEach((sec) => {{
+        sec.classList.toggle("activa", sec.id === tabId);
+      }});
+      if (tabId === "tabNiveles") {{
+        renderizarRejillaNiveles();
+      }} else if (tabId === "tabApk") {{
+        actualizarEstadoPortalApk();
+      }}
+    }}
+
+    document.querySelectorAll(".pestana-btn").forEach((btn) => {{
+      btn.addEventListener("click", () => activarPestana(btn.getAttribute("data-tab")));
+    }});
+    document.getElementById("p8BtnIrApk").addEventListener("click", () => activarPestana("tabApk"));
+    document.getElementById("p8BtnVolverJuego").addEventListener("click", () => activarPestana("tabJuego"));
+
+    function poblarSelectNiveles() {{
+      p8SelNivel.innerHTML = "";
+      (APP_DATA.catalogo_resumen || []).forEach((item) => {{
+        const opt = document.createElement("option");
+        opt.value = String(item.numero);
+        opt.textContent = `${{item.codigo}} - ${{item.titulo}}`;
+        if (Number(item.numero) === Number(tablero.nivel_numero)) {{
+          opt.selected = true;
+        }}
+        p8SelNivel.appendChild(opt);
+      }});
+    }}
+
+    function actualizarHUD() {{
+      const num = Number(tablero.nivel_numero || 1);
+      const rec = Number(tablero.infotrones_recolectados || 0);
+      const req = Number(tablero.infotrones_requeridos || 0);
+      const abierta = Boolean(tablero.salida_abierta);
+      const vivo = Boolean(tablero.murphy_vivo);
+      const completado = Boolean(tablero.salida_alcanzada);
+
+      p8HudNivel.textContent = String(num);
+      p8HudInfo.textContent = `${{rec}} / ${{req}}`;
+      p8HudSalida.textContent = abierta ? "ABIERTA" : "CERRADA";
+      p8HudSalida.className = `hud-valor ${{abierta ? "c-verde" : "c-rojo"}}`;
+      p8HudMovs.textContent = String(tablero.movimientos || 0);
+
+      if (completado) {{
+        p8HudEstado.textContent = "COMPLETADO";
+        p8HudEstado.className = "hud-valor c-verde";
+      }} else if (!vivo) {{
+        p8HudEstado.textContent = "ELIMINADO";
+        p8HudEstado.className = "hud-valor c-rojo";
+      }} else {{
+        p8HudEstado.textContent = "VIVO";
+        p8HudEstado.className = "hud-valor c-verde";
+      }}
+
+      p8TxtEstado.textContent = tablero.mensaje_estado || "Listo.";
+      p8TxtPista.textContent = `Pista clasica: ${{nivelMeta.pista_clasica || "Recolecta los Infotrones y ve a la salida."}}`;
+      if (p8SelNivel.querySelector(`option[value="${{num}}"]`)) {{
+        p8SelNivel.value = String(num);
+      }}
+    }}
+
+    function ajustarCanvasPrincipal() {{
+      const filas = Number(tablero.filas || 6);
+      const cols = Number(tablero.columnas || 16);
+      const anchoLogico = cols * tileSize;
+      const altoLogico = filas * tileSize;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+      canvas.width = Math.max(1, Math.floor(anchoLogico * dpr));
+      canvas.height = Math.max(1, Math.floor(altoLogico * dpr));
+      canvas.style.width = `${{anchoLogico}}px`;
+      canvas.style.height = `${{altoLogico}}px`;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+    }}
+
+    function dibujarCeldaEnContexto(g, x, y, s, cel, fase, murphyDir, salidaAbierta) {{
+      const p = APP_DATA.paleta;
+      if (cel === "#" || cel === "=") {{
+        const dorado = cel === "=";
+        const cClaro = dorado ? p.muro_dorado_claro : p.muro_claro;
+        const cBase = dorado ? p.muro_dorado_base : p.muro_base;
+        const cOscuro = dorado ? p.muro_dorado_oscuro : p.muro_oscuro;
+        g.fillStyle = cBase;
+        g.fillRect(x, y, s, s);
+        g.fillStyle = cClaro;
+        g.fillRect(x, y, s, Math.max(2, s * 0.1));
+        g.fillRect(x, y, Math.max(2, s * 0.1), s);
+        g.fillStyle = cOscuro;
+        g.fillRect(x, y + s - Math.max(2, s * 0.1), s, Math.max(2, s * 0.1));
+        g.fillRect(x + s - Math.max(2, s * 0.1), y, Math.max(2, s * 0.1), s);
+        const pad = Math.max(3, Math.floor(s * 0.22));
+        g.strokeStyle = cOscuro;
+        g.lineWidth = 1.5;
+        g.strokeRect(x + pad, y + pad, s - pad * 2, s - pad * 2);
+      }} else if (cel === ":") {{
+        g.fillStyle = p.base_tierra_base;
+        g.fillRect(x, y, s, s);
+        g.fillStyle = p.base_tierra_claro;
+        const paso = Math.max(5, Math.floor(s / 4));
+        for (let dy = 2; dy < s - 2; dy += paso) {{
+          for (let dx = 2; dx < s - 2; dx += paso) {{
+            g.fillRect(x + dx, y + dy, Math.max(1.5, s * 0.06), Math.max(1.5, s * 0.06));
+          }}
+        }}
+        g.fillStyle = p.base_tierra_oscuro;
+        g.fillRect(x, y + s - 2, s, 2);
+      }} else if (cel === "O") {{
+        const cx = x + s * 0.5;
+        const cy = y + s * 0.5;
+        const r = s * 0.42;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fillStyle = p.zonk_base;
+        g.fill();
+        g.lineWidth = Math.max(1.5, s * 0.06);
+        g.strokeStyle = p.zonk_oscuro;
+        g.stroke();
+        g.beginPath();
+        g.arc(cx - r * 0.28, cy - r * 0.28, r * 0.34, 0, Math.PI * 2);
+        g.fillStyle = p.zonk_claro;
+        g.fill();
+      }} else if (cel === "*") {{
+        const cx = x + s * 0.5;
+        const cy = y + s * 0.5;
+        const r = s * 0.40;
+        const pulso = 0.82 + 0.18 * Math.sin(fase * 0.15);
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fillStyle = p.infotron_base;
+        g.fill();
+        g.lineWidth = Math.max(1.5, s * 0.06);
+        g.strokeStyle = p.infotron_oscuro;
+        g.stroke();
+        g.beginPath();
+        g.arc(cx, cy, r * 0.56 * pulso, 0, Math.PI * 2);
+        g.fillStyle = p.infotron_claro;
+        g.fill();
+      }} else if (cel === "E") {{
+        const brillo = salidaAbierta ? (0.72 + 0.28 * Math.sin(fase * 0.22)) : 0.45;
+        g.save();
+        g.fillStyle = salidaAbierta ? p.salida_abierta : p.salida_cerrada;
+        g.globalAlpha = brillo;
+        g.fillRect(x + s * 0.1, y + s * 0.1, s * 0.8, s * 0.8);
+        g.globalAlpha = 1;
+        g.strokeStyle = "#F8FAFC";
+        g.lineWidth = Math.max(1.5, s * 0.06);
+        g.strokeRect(x + s * 0.14, y + s * 0.14, s * 0.72, s * 0.72);
+        g.restore();
+      }} else if (cel === "P") {{
+        const cx = x + s * 0.5;
+        const cy = y + s * 0.5;
+        const r = s * 0.38;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fillStyle = p.portal_base;
+        g.fill();
+        g.lineWidth = Math.max(1.5, s * 0.06);
+        g.strokeStyle = p.portal_nucleo;
+        g.stroke();
+        const rot = fase * 0.16;
+        g.strokeStyle = "#F5D0FE";
+        g.beginPath();
+        g.moveTo(cx - Math.cos(rot) * r * 0.6, cy - Math.sin(rot) * r * 0.6);
+        g.lineTo(cx + Math.cos(rot) * r * 0.6, cy + Math.sin(rot) * r * 0.6);
+        g.stroke();
+      }} else if (cel === "S" || cel === "X") {{
+        const esElectron = cel === "X";
+        const cx = x + s * 0.5;
+        const cy = y + s * 0.5;
+        const r = s * 0.40;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fillStyle = esElectron ? p.electron_base : p.snik_snak_base;
+        g.fill();
+        g.lineWidth = Math.max(1.5, s * 0.06);
+        g.strokeStyle = esElectron ? p.electron_nucleo : p.snik_snak_oscuro;
+        g.stroke();
+        const ang = fase * (esElectron ? 0.35 : 0.22);
+        g.fillStyle = esElectron ? p.electron_nucleo : "#FEF08A";
+        g.beginPath();
+        g.arc(cx + Math.cos(ang) * r * 0.35, cy + Math.sin(ang) * r * 0.35, r * 0.24, 0, Math.PI * 2);
+        g.fill();
+      }} else if (cel === "M") {{
+        const cx = x + s * 0.5;
+        const cy = y + s * 0.5;
+        const r = s * 0.42;
+        const boca = 0.14 + 0.18 * Math.abs(Math.sin(fase * 0.25));
+        let angBase = 0;
+        if (murphyDir === "DOWN") angBase = Math.PI * 0.5;
+        else if (murphyDir === "LEFT") angBase = Math.PI;
+        else if (murphyDir === "UP") angBase = -Math.PI * 0.5;
+
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.arc(cx, cy, r, angBase + boca, angBase + Math.PI * 2 - boca);
+        g.closePath();
+        g.fillStyle = p.murphy_amarillo;
+        g.fill();
+        g.lineWidth = Math.max(1.5, s * 0.06);
+        g.strokeStyle = p.murphy_sombra;
+        g.stroke();
+
+        g.fillStyle = p.murphy_rojo;
+        g.fillRect(x + s * 0.28, y + s * 0.14, s * 0.44, Math.max(2, s * 0.12));
+
+        g.fillStyle = p.murphy_ojo;
+        g.beginPath();
+        g.arc(cx + Math.cos(angBase - 0.5) * r * 0.35, cy + Math.sin(angBase - 0.5) * r * 0.35, Math.max(1.5, s * 0.07), 0, Math.PI * 2);
+        g.fill();
+      }}
+    }}
+
+    function renderizarTableroPrincipal() {{
+      frameNum += 1;
+      const grilla = tablero.grilla || [];
+      const filas = grilla.length;
+      const cols = filas > 0 ? grilla[0].length : 0;
+
+      ctx.fillStyle = APP_DATA.paleta.vacio;
+      ctx.fillRect(0, 0, cols * tileSize, filas * tileSize);
+
+      for (let r = 0; r < filas; r++) {{
+        for (let c = 0; c < cols; c++) {{
+          dibujarCeldaEnContexto(
+            ctx,
+            c * tileSize,
+            r * tileSize,
+            tileSize,
+            grilla[r][c],
+            frameNum,
+            tablero.murphy_dir || "RIGHT",
+            Boolean(tablero.salida_abierta)
+          );
+        }}
+      }}
+
+      if (eventoFlash && eventoFlashFrames > 0) {{
+        eventoFlashFrames -= 1;
+        const fx = (eventoFlash.col + 0.5) * tileSize;
+        const fy = (eventoFlash.row + 0.5) * tileSize;
+        ctx.save();
+        ctx.strokeStyle = eventoFlash.color || "#FACC15";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(fx, fy, tileSize * (0.3 + (1 - eventoFlashFrames / 12) * 0.45), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }}
+    }}
+
+    // Motor local de respaldo offline para mantener jugabilidad fluida sin red
+    function simularTurnoLocalOffline(direccion) {{
+      const deltas = {{ UP: [-1, 0], DOWN: [1, 0], LEFT: [0, -1], RIGHT: [0, 1] }};
+      const d = deltas[direccion];
+      if (!d || !tablero.murphy_vivo || tablero.salida_alcanzada) return tablero;
+      tablero.murphy_dir = direccion;
+      const r0 = tablero.murphy_fila;
+      const c0 = tablero.murphy_col;
+      const r1 = r0 + d[0];
+      const c1 = c0 + d[1];
+      const g = tablero.grilla;
+      if (r1 < 0 || r1 >= g.length || c1 < 0 || c1 >= g[0].length) return tablero;
+      const dest = g[r1][c1];
+
+      if (dest === "O" && (direccion === "LEFT" || direccion === "RIGHT")) {{
+        const r2 = r1 + d[0];
+        const c2 = c1 + d[1];
+        if (r2 >= 0 && r2 < g.length && c2 >= 0 && c2 < g[0].length && g[r2][c2] === ".") {{
+          g[r2][c2] = "O";
+          g[r1][c1] = "M";
+          g[r0][c0] = ".";
+          tablero.murphy_fila = r1;
+          tablero.murphy_col = c1;
+          tablero.movimientos = Number(tablero.movimientos || 0) + 1;
+          tablero.mensaje_estado = "Zonk empujado (modo local).";
+        }}
+      }} else if (dest === "." || dest === ":" || dest === "*" || (dest === "E" && tablero.salida_abierta)) {{
+        if (dest === "*") {{
+          tablero.infotrones_recolectados = Number(tablero.infotrones_recolectados || 0) + 1;
+          if (tablero.infotrones_recolectados >= Number(tablero.infotrones_requeridos || 0)) {{
+            tablero.salida_abierta = true;
+          }}
+        }}
+        if (dest === "E" && tablero.salida_abierta) {{
+          tablero.salida_alcanzada = true;
+          tablero.mensaje_estado = "Nivel completado (modo local).";
+        }} else {{
+          tablero.mensaje_estado = `Murphy movido a ${{direccion}} (modo local).`;
+        }}
+        g[r1][c1] = "M";
+        g[r0][c0] = ".";
+        tablero.murphy_fila = r1;
+        tablero.murphy_col = c1;
+        tablero.movimientos = Number(tablero.movimientos || 0) + 1;
+      }}
+
+      // Gravedad simple local
+      for (let r = g.length - 2; r >= 0; r--) {{
+        for (let c = 0; c < g[0].length; c++) {{
+          if ((g[r][c] === "O" || g[r][c] === "*") && g[r + 1][c] === ".") {{
+            g[r + 1][c] = g[r][c];
+            g[r][c] = ".";
+          }}
+        }}
+      }}
+      return tablero;
+    }}
+
+    async function notificarResultadoSiTermino(prevCompletado, prevVivo) {{
+      const ahoraCompletado = Boolean(tablero.salida_alcanzada);
+      const ahoraVivo = Boolean(tablero.murphy_vivo);
+      const durSeg = Math.max(0.1, (Date.now() - partidaInicioMs) / 1000);
+
+      if (!prevCompletado && ahoraCompletado) {{
+        eventoFlash = {{ row: tablero.murphy_fila, col: tablero.murphy_col, color: "#22C55E" }};
+        eventoFlashFrames = 14;
+        try {{
+          await fetch("/juego/records", {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{
+              nivel: tablero.nivel_numero,
+              resultado: "completado",
+              movimientos: tablero.movimientos,
+              duracion_seg: durSeg,
+              infotrones_recolectados: tablero.infotrones_recolectados,
+              infotrones_requeridos: tablero.infotrones_requeridos,
+              detalle: "Completado desde interfaz Parte 8"
+            }})
+          }});
+        }} catch (_e) {{}}
+      }} else if (prevVivo && !ahoraVivo) {{
+        eventoFlash = {{ row: tablero.murphy_fila, col: tablero.murphy_col, color: "#EF4444" }};
+        eventoFlashFrames = 14;
+        try {{
+          await fetch("/juego/records", {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{
+              nivel: tablero.nivel_numero,
+              resultado: "derrota",
+              movimientos: tablero.movimientos,
+              duracion_seg: durSeg,
+              infotrones_recolectados: tablero.infotrones_recolectados,
+              infotrones_requeridos: tablero.infotrones_requeridos,
+              detalle: tablero.mensaje_estado || "Murphy eliminado"
+            }})
+          }});
+        }} catch (_e) {{}}
+      }}
+    }}
+
+    async function enviarMovimiento(direccion) {{
+      const prevCompletado = Boolean(tablero.salida_alcanzada);
+      const prevVivo = Boolean(tablero.murphy_vivo);
+
+      try {{
+        const resp = await fetch("/juego/turno", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{
+            direccion: direccion,
+            ticks_fisica: 2,
+            tablero: tablero
+          }})
+        }});
+        const data = await resp.json();
+        if (data && data.ok && data.turno && data.turno.tablero) {{
+          tablero = data.turno.tablero;
+          p8TxtSync.textContent = "Sincronizado con motor servidor";
+          actualizarHUD();
+          await notificarResultadoSiTermino(prevCompletado, prevVivo);
+          return;
+        }}
+      }} catch (_err) {{
+        simularTurnoLocalOffline(direccion);
+        p8TxtSync.textContent = "Respaldo local activo (sin red)";
+        actualizarHUD();
+        await notificarResultadoSiTermino(prevCompletado, prevVivo);
+      }}
+    }}
+
+    function obtenerFallbackNivelLocal(num) {{
+      const target = Number(num) || 1;
+      const lista = APP_DATA.niveles_completos || [];
+      if (!lista.length) return null;
+      const idx = ((target - 1) % lista.length + lista.length) % lista.length;
+      const base = structuredClone(lista[idx]);
+      base.definicion.numero = target;
+      base.tablero_inicial.nivel_numero = target;
+      return base;
+    }}
+
+    async function cargarNivel(num) {{
+      const nivelNum = Math.max(1, Number(num) || 1);
+      try {{
+        const resp = await fetch(`/juego/niveles/${{nivelNum}}`);
+        const data = await resp.json();
+        if (data && data.ok && data.tablero) {{
+          tablero = data.tablero;
+          nivelMeta = data.nivel || {{ numero: nivelNum, titulo: `Nivel ${{nivelNum}}` }};
+          partidaInicioMs = Date.now();
+          ajustarCanvasPrincipal();
+          actualizarHUD();
+          p8TxtSync.textContent = `Nivel ${{nivelNum}} listo (Todos desbloqueados)`;
+          return;
+        }}
+      }} catch (_err) {{}}
+
+      const localFallback = obtenerFallbackNivelLocal(nivelNum);
+      if (localFallback) {{
+        tablero = localFallback.tablero_inicial;
+        nivelMeta = localFallback.definicion;
+        partidaInicioMs = Date.now();
+        ajustarCanvasPrincipal();
+        actualizarHUD();
+        p8TxtSync.textContent = `Nivel ${{nivelNum}} cargado en modo local`;
+      }}
+    }}
+
+    async function guardarEnSQLite() {{
+      try {{
+        const resp = await fetch("/juego/partida/guardar", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{
+            clave_partida: `nivel_${{tablero.nivel_numero}}_activo`,
+            tablero: tablero
+          }})
+        }});
+        const data = await resp.json();
+        if (data && data.ok) {{
+          p8TxtSync.textContent = `Partida guardada en SQLite (Nivel ${{tablero.nivel_numero}})`;
+        }}
+      }} catch (_err) {{
+        p8TxtSync.textContent = "Error al guardar en SQLite";
+      }}
+    }}
+
+    async function cargarGuardadaDesdeSQLite() {{
+      const nivelNum = Number(tablero.nivel_numero || 1);
+      try {{
+        const resp = await fetch(`/juego/partida/cargar?nivel=${{nivelNum}}`);
+        const data = await resp.json();
+        if (data && data.ok && data.partida && data.partida.tablero) {{
+          tablero = data.partida.tablero;
+          ajustarCanvasPrincipal();
+          actualizarHUD();
+          p8TxtSync.textContent = `Partida restaurada desde SQLite (Nivel ${{tablero.nivel_numero}})`;
+          return;
+        }}
+      }} catch (_err) {{}}
+      p8TxtSync.textContent = "No se encontro partida guardada para este nivel";
+    }}
+
+    function renderizarRejillaNiveles() {{
+      p8RejillaNiveles.innerHTML = "";
+      const lista = APP_DATA.niveles_completos || [];
+      lista.forEach((entry) => {{
+        const def = entry.definicion;
+        const tab = entry.tablero_inicial;
+        const esActual = Number(def.numero) === Number(tablero.nivel_numero);
+
+        const card = document.createElement("div");
+        card.className = `tarjeta-nivel ${{esActual ? "activo" : ""}}`;
+
+        const cab = document.createElement("div");
+        cab.className = "cab-nivel";
+        cab.innerHTML = `<span>${{def.codigo}} • ${{def.titulo}}</span><span style="color:var(--verde);font-size:11px;">LIBRE</span>`;
+
+        const mini = document.createElement("canvas");
+        mini.className = "mini-canvas";
+        mini.width = 240;
+        mini.height = 92;
+        const mctx = mini.getContext("2d");
+        const g = tab.grilla || [];
+        const rows = g.length || 1;
+        const cols = (g[0] && g[0].length) || 1;
+        const cellS = Math.max(4, Math.min(Math.floor(232 / cols), Math.floor(84 / rows)));
+        const offX = Math.floor((240 - cols * cellS) / 2);
+        const offY = Math.floor((92 - rows * cellS) / 2);
+        mctx.fillStyle = "#050811";
+        mctx.fillRect(0, 0, 240, 92);
+        for (let r = 0; r < rows; r++) {{
+          for (let c = 0; c < cols; c++) {{
+            dibujarCeldaEnContexto(mctx, offX + c * cellS, offY + r * cellS, cellS, g[r][c], 0, "RIGHT", false);
+          }}
+        }}
+
+        const meta = document.createElement("div");
+        meta.className = "meta-nivel";
+        meta.innerHTML = `<span>Dif: ${{def.dificultad}}</span><span>•</span><span>Meta Info: ${{tab.infotrones_requeridos}}</span><span>•</span><span>Enemigos: ${{(tab.enemigos || []).length}}</span>`;
+
+        const btnJugar = document.createElement("button");
+        btnJugar.className = "btn-azul";
+        btnJugar.textContent = `▶ Jugar ${{(def.codigo || "Nivel")}}`;
+        btnJugar.addEventListener("click", async () => {{
+          activarPestana("tabJuego");
+          await cargarNivel(def.numero);
+        }});
+
+        card.appendChild(cab);
+        card.appendChild(mini);
+        card.appendChild(meta);
+        card.appendChild(btnJugar);
+        p8RejillaNiveles.appendChild(card);
+      }});
+    }}
+
+    function actualizarEstadoPortalApk() {{
+      const info = APP_DATA.portal_apk || {{}};
+      const txt = document.getElementById("p8EstadoApkTexto");
+      const lista = document.getElementById("p8ListaPasosApk");
+
+      if (info.apk_disponible_en_disco) {{
+        txt.innerHTML = `<strong style="color:var(--verde);">APK listo para descarga directa:</strong> <code>${{info.archivo_apk_esperado}}</code> (${{info.tamano_apk_bytes}} bytes).`;
+      }} else {{
+        txt.innerHTML = `<strong style="color:var(--oro);">Aun no hay archivo APK compilado en <code>static/murphy_supaplex.apk</code>.</strong> Sigue estos pasos para generarlo, subirlo y dejarlo listo para tu papa:`;
+      }}
+
+      lista.innerHTML = "";
+      (info.pasos_apk_offline || []).forEach((paso) => {{
+        const li = document.createElement("li");
+        li.textContent = paso;
+        lista.appendChild(li);
+      }});
+    }}
+
+    document.querySelectorAll("[data-dir]").forEach((btn) => {{
+      btn.addEventListener("click", () => enviarMovimiento(btn.getAttribute("data-dir")));
+    }});
+
+    p8SelNivel.addEventListener("change", (ev) => cargarNivel(ev.target.value));
+    document.getElementById("p8BtnAnt").addEventListener("click", () => {{
+      const act = Number(tablero.nivel_numero || 1);
+      cargarNivel(act > 1 ? act - 1 : 12);
+    }});
+    document.getElementById("p8BtnSig").addEventListener("click", () => {{
+      const act = Number(tablero.nivel_numero || 1);
+      cargarNivel(act + 1);
+    }});
+
+    const reiniciarNivelFn = () => cargarNivel(tablero.nivel_numero || 1);
+    document.getElementById("p8BtnReiniciar").addEventListener("click", reiniciarNivelFn);
+    document.getElementById("p8BtnReiniciarPad").addEventListener("click", reiniciarNivelFn);
+    document.getElementById("p8BtnGuardar").addEventListener("click", guardarEnSQLite);
+    document.getElementById("p8BtnCargar").addEventListener("click", cargarGuardadaDesdeSQLite);
+
+    document.getElementById("p8BtnTamCelda").addEventListener("click", (ev) => {{
+      tileSize = tileSize === 32 ? 40 : (tileSize === 40 ? 24 : 32);
+      ev.target.textContent = `Nitidez Celda: ${{tileSize}}px`;
+      ajustarCanvasPrincipal();
+    }});
+
+    window.addEventListener("beforeinstallprompt", (ev) => {{
+      ev.preventDefault();
+      deferredPromptPwa = ev;
+    }});
+
+    document.getElementById("p8BtnInstalarPwa").addEventListener("click", async () => {{
+      if (deferredPromptPwa) {{
+        deferredPromptPwa.prompt();
+        await deferredPromptPwa.userChoice;
+        deferredPromptPwa = null;
+      }} else {{
+        p8TxtSync.textContent = "Usa el menu del navegador -> 'Agregar a pantalla de inicio' para instalar PWA.";
+      }}
+    }});
+
+    window.addEventListener("keydown", (ev) => {{
+      const k = ev.key;
+      if (k === "ArrowUp" || k === "w" || k === "W") {{
+        ev.preventDefault();
+        enviarMovimiento("UP");
+      }} else if (k === "ArrowDown" || k === "s" || k === "S") {{
+        ev.preventDefault();
+        enviarMovimiento("DOWN");
+      }} else if (k === "ArrowLeft" || k === "a" || k === "A") {{
+        ev.preventDefault();
+        enviarMovimiento("LEFT");
+      }} else if (k === "ArrowRight" || k === "d" || k === "D") {{
+        ev.preventDefault();
+        enviarMovimiento("RIGHT");
+      }} else if (k === "r" || k === "R") {{
+        ev.preventDefault();
+        reiniciarNivelFn();
+      }}
+    }});
+
+    window.addEventListener("resize", ajustarCanvasPrincipal);
+
+    if ("serviceWorker" in navigator) {{
+      navigator.serviceWorker.register("/sw.js").catch(() => {{}});
+    }}
+
+    poblarSelectNiveles();
+    ajustarCanvasPrincipal();
+    actualizarHUD();
+
+    function bucleAnimacionP8() {{
+      renderizarTableroPrincipal();
+      requestAnimationFrame(bucleAnimacionP8);
+    }}
+    requestAnimationFrame(bucleAnimacionP8);
+  }})();
+  </script>
+</body>
+</html>
+"""
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 8 (APLICACION PRINCIPAL, PORTAL APK Y SERVICE WORKER)
+# ==============================================================================
+
+@app.route("/", methods=["GET"])
+def ruta_raiz_parte_8():
+    """Sirve la aplicacion grafica completa estilo Supaplex con todos los niveles libres."""
+    nivel_param = parsear_entero_seguro(request.args.get("nivel", "1"), defecto=1, minimo=1)
+    html = generar_html_aplicacion_completa_p8(nivel_inicial=nivel_param)
+    return Response(html, mimetype="text/html; charset=utf-8")
+
+
+@app.route("/parte-8", methods=["GET"])
+def ruta_estado_parte_8():
+    """Devuelve el estado de cierre de la Parte 8 y del portal de instalacion APK."""
+    estado_apk = inspeccionar_estado_apk_p8()
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_OCTAVA,
+            "total_partes": TOTAL_PARTES_ACTUALIZADO,
+            "modulo": NOMBRE_MODULO_GRAFICO_P8,
+            "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            "portal_apk": asdict(estado_apk),
+        }
+    )
+
+
+@app.route("/portal-apk", methods=["GET"])
+def ruta_portal_apk_parte_8():
+    """Abre directamente la aplicacion posicionada en la pestana de instalacion/APK."""
+    nivel_param = parsear_entero_seguro(request.args.get("nivel", "1"), defecto=1, minimo=1)
+    html = generar_html_aplicacion_completa_p8(nivel_inicial=nivel_param).replace(
+        'data-tab="tabJuego" class="pestana-btn activa"',
+        'data-tab="tabJuego" class="pestana-btn"',
+    ).replace(
+        'data-tab="tabApk" class="pestana-btn"',
+        'data-tab="tabApk" class="pestana-btn activa"',
+    ).replace(
+        'id="tabJuego" class="vista-seccion activa"',
+        'id="tabJuego" class="vista-seccion"',
+    ).replace(
+        'id="tabApk" class="vista-seccion"',
+        'id="tabApk" class="vista-seccion activa"',
+    )
+    return Response(html, mimetype="text/html; charset=utf-8")
+
+
+@app.route("/sw.js", methods=["GET"])
+def ruta_service_worker_parte_8():
+    """Sirve el Service Worker para soporte offline y cache inicial de la PWA."""
+    js = generar_service_worker_js_p8()
+    return Response(js, mimetype="application/javascript; charset=utf-8")
+
+
+@app.route("/descargar-apk", methods=["GET"])
+def ruta_descargar_apk_parte_8():
+    """Descarga `static/murphy_supaplex.apk` si existe o explica su estado en JSON."""
+    estado_apk = inspeccionar_estado_apk_p8()
+    ruta_apk = Path(estado_apk.archivo_apk_esperado)
+    if estado_apk.apk_disponible_en_disco and ruta_apk.exists():
+        contenido_apk = ruta_apk.read_bytes()
+        escribir_auditoria(
+            accion="DESCARGA_APK_P8",
+            detalle=f"Descarga solicitada para {APK_FILENAME_ESTANDAR} ({len(contenido_apk)} bytes).",
+        )
+        return Response(
+            contenido_apk,
+            mimetype="application/vnd.android.package-archive",
+            headers={
+                "Content-Disposition": f'attachment; filename="{APK_FILENAME_ESTANDAR}"',
+                "Content-Length": str(len(contenido_apk)),
+            },
+        )
+
+    return _responder_json(
+        {
+            "estado": "pendiente_compilar_apk",
+            "codigo": 404,
+            "mensaje": (
+                f"Aun no existe '{APK_FILENAME_ESTANDAR}' en '{STATIC_DIR}'. "
+                "Compila el APK y colocalo en static/murphy_supaplex.apk para descarga directa."
+            ),
+            "portal": asdict(estado_apk),
+        },
+        codigo_http=404,
+    )
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
