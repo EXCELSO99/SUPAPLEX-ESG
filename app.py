@@ -540,6 +540,826 @@ def ruta_manifest_pwa_parte_1():
 # ==============================================================================
 # BLOQUE DE ARRANQUE (SE INSERTAN LAS PARTES 2 A 7 ARRIBA DE ESTE BLOQUE)
 # ==============================================================================
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 2 DE 7
+# ==============================================================================
+# Catalogo de entidades clasicas (Murphy, Base, Muro, Zonk, Infotron, Salida,
+# Snik Snak, Electron), representacion del tablero, validacion de coordenadas,
+# consulta de celdas y reglas de movimiento/colision de Murphy.
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_SEGUNDA: int = 2
+
+# Codigos canonicos de celdas y entidades en el tablero
+CELDA_VACIO: str = "."
+CELDA_MURO: str = "#"
+CELDA_BASE: str = ":"
+CELDA_ZONK: str = "O"
+CELDA_INFOTRON: str = "*"
+CELDA_SALIDA: str = "E"
+CELDA_MURPHY: str = "M"
+CELDA_SNIK_SNAK: str = "S"
+CELDA_ELECTRON: str = "X"
+CELDA_PORTAL: str = "P"
+CELDA_MURO_DORADO: str = "="
+
+ENTIDADES_SOLIDAS_FIJAS: Tuple[str, ...] = (
+    CELDA_MURO,
+    CELDA_MURO_DORADO,
+)
+
+ENTIDADES_REDONDEADAS_PARA_RODAR: Tuple[str, ...] = (
+    CELDA_ZONK,
+    CELDA_INFOTRON,
+)
+
+ENTIDADES_QUE_CAEN_POR_GRAVEDAD: Tuple[str, ...] = (
+    CELDA_ZONK,
+    CELDA_INFOTRON,
+)
+
+ENEMIGOS_MOVILES: Tuple[str, ...] = (
+    CELDA_SNIK_SNAK,
+    CELDA_ELECTRON,
+)
+
+DIRECCIONES_VALIDAS: Tuple[str, ...] = ("UP", "DOWN", "LEFT", "RIGHT")
+DELTAS_DIRECCION: Dict[str, Tuple[int, int]] = {
+    "UP": (-1, 0),
+    "DOWN": (1, 0),
+    "LEFT": (0, -1),
+    "RIGHT": (0, 1),
+}
+
+
+@dataclass
+class DefinicionEntidadClasica:
+    codigo: str
+    nombre_interno: str
+    etiqueta_visual: str
+    color_hex: str
+    color_secundario_hex: str
+    transitable_murphy: bool
+    recolectable_infotron: bool
+    afectada_gravedad: bool
+    puede_rodar: bool
+    puede_ser_empujada: bool
+    letales_para_murphy: bool
+    descripcion: str
+
+
+@dataclass
+class EnemigoEstado:
+    id_enemigo: str
+    tipo: str
+    fila: int
+    columna: int
+    direccion: str
+    giro_preferido: str
+    vivo: bool = True
+    cooldown_paso: int = 0
+
+
+@dataclass
+class EstadoTableroSupaplex:
+    nivel_numero: int
+    titulo_nivel: str
+    filas: int
+    columnas: int
+    grilla: List[List[str]]
+    murphy_fila: int
+    murphy_col: int
+    murphy_dir: str
+    murphy_vivo: bool
+    infotrones_recolectados: int
+    infotrones_requeridos: int
+    salida_abierta: bool
+    salida_alcanzada: bool
+    movimientos: int
+    zonks_caidos: int
+    enemigos_eliminados: int
+    enemigos: List[Dict[str, Any]]
+    portales: List[Dict[str, Any]]
+    mensaje_estado: str
+
+
+@dataclass
+class ResultadoAccionMurphy:
+    ok: bool
+    accion: str
+    direccion: Optional[str]
+    movio_murphy: bool
+    empujo_zonk: bool
+    recolecto_infotron: bool
+    entro_portal: bool
+    murphy_eliminado: bool
+    nivel_completado: bool
+    motivo: str
+    tablero: Dict[str, Any]
+
+
+CATALOGO_ENTIDADES_CLASICAS: Dict[str, DefinicionEntidadClasica] = {
+    CELDA_VACIO: DefinicionEntidadClasica(
+        codigo=CELDA_VACIO,
+        nombre_interno="EMPTY_SPACE",
+        etiqueta_visual="Vacio",
+        color_hex="#07090F",
+        color_secundario_hex="#101522",
+        transitable_murphy=True,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Espacio libre donde Murphy, Zonks, Infotrones y enemigos pueden moverse o caer.",
+    ),
+    CELDA_MURO: DefinicionEntidadClasica(
+        codigo=CELDA_MURO,
+        nombre_interno="HARDWARE_WALL",
+        etiqueta_visual="Muro Clasico",
+        color_hex="#5A6577",
+        color_secundario_hex="#2D3542",
+        transitable_murphy=False,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Bloque estructural solido indestructible que soporta caida y rodadura de piezas.",
+    ),
+    CELDA_MURO_DORADO: DefinicionEntidadClasica(
+        codigo=CELDA_MURO_DORADO,
+        nombre_interno="CIRCUIT_BEAM",
+        etiqueta_visual="Muro Dorado",
+        color_hex="#B8862D",
+        color_secundario_hex="#6E4B12",
+        transitable_murphy=False,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Viga/muro de circuito con acabado dorado retro y alta estabilidad estructural.",
+    ),
+    CELDA_BASE: DefinicionEntidadClasica(
+        codigo=CELDA_BASE,
+        nombre_interno="BASE_CIRCUIT",
+        etiqueta_visual="Base",
+        color_hex="#7A4928",
+        color_secundario_hex="#4A2914",
+        transitable_murphy=True,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Material blando tipo tierra/circuito que Murphy limpia al avanzar.",
+    ),
+    CELDA_ZONK: DefinicionEntidadClasica(
+        codigo=CELDA_ZONK,
+        nombre_interno="ZONK",
+        etiqueta_visual="Zonk",
+        color_hex="#C8D0DC",
+        color_secundario_hex="#697385",
+        transitable_murphy=False,
+        recolectable_infotron=False,
+        afectada_gravedad=True,
+        puede_rodar=True,
+        puede_ser_empujada=True,
+        letales_para_murphy=True,
+        descripcion="Esfera/piedra pesada clasica: cae por gravedad, rueda en bordes y aplasta si cae.",
+    ),
+    CELDA_INFOTRON: DefinicionEntidadClasica(
+        codigo=CELDA_INFOTRON,
+        nombre_interno="INFOTRON",
+        etiqueta_visual="Infotron",
+        color_hex="#25C2FF",
+        color_secundario_hex="#0066B3",
+        transitable_murphy=True,
+        recolectable_infotron=True,
+        afectada_gravedad=True,
+        puede_rodar=True,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Nucleo de datos recolectable; tambien cae y rueda igual que un Zonk.",
+    ),
+    CELDA_SALIDA: DefinicionEntidadClasica(
+        codigo=CELDA_SALIDA,
+        nombre_interno="EXIT_PORT",
+        etiqueta_visual="Salida / Puerto",
+        color_hex="#22C55E",
+        color_secundario_hex="#14532D",
+        transitable_murphy=True,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Puerto de salida del nivel; se habilita al reunir los Infotrones requeridos.",
+    ),
+    CELDA_MURPHY: DefinicionEntidadClasica(
+        codigo=CELDA_MURPHY,
+        nombre_interno="MURPHY",
+        etiqueta_visual="Murphy",
+        color_hex="#FACC15",
+        color_secundario_hex="#EF4444",
+        transitable_murphy=True,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Protagonista clasico con casco/cuerpo amarillo y detalles rojos de Supaplex.",
+    ),
+    CELDA_SNIK_SNAK: DefinicionEntidadClasica(
+        codigo=CELDA_SNIK_SNAK,
+        nombre_interno="SNIK_SNAK",
+        etiqueta_visual="Snik Snak",
+        color_hex="#F97316",
+        color_secundario_hex="#9A3412",
+        transitable_murphy=False,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=True,
+        descripcion="Criatura patrullera clasica; elimina a Murphy al tocarlo y puede ser aplastada.",
+    ),
+    CELDA_ELECTRON: DefinicionEntidadClasica(
+        codigo=CELDA_ELECTRON,
+        nombre_interno="ELECTRON",
+        etiqueta_visual="Electron",
+        color_hex="#38BDF8",
+        color_secundario_hex="#A855F7",
+        transitable_murphy=False,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=True,
+        descripcion="Entidad energetica hostil de alta movilidad; al ser aplastada suele liberar energia.",
+    ),
+    CELDA_PORTAL: DefinicionEntidadClasica(
+        codigo=CELDA_PORTAL,
+        nombre_interno="TELEPORT",
+        etiqueta_visual="Portal",
+        color_hex="#C084FC",
+        color_secundario_hex="#581C87",
+        transitable_murphy=True,
+        recolectable_infotron=False,
+        afectada_gravedad=False,
+        puede_rodar=False,
+        puede_ser_empujada=False,
+        letales_para_murphy=False,
+        descripcion="Teletransportador clasico entre puntos vinculados del tablero.",
+    ),
+}
+
+
+# ==============================================================================
+# FUNCIONES DE CONSTRUCCION, VALIDACION Y CONSULTA DE TABLERO (PARTE 2)
+# ==============================================================================
+
+def normalizar_direccion_murphy(direccion: Any) -> Optional[str]:
+    """Valida y normaliza una direccion cardinal ('UP', 'DOWN', 'LEFT', 'RIGHT')."""
+    if direccion is None:
+        return None
+    limpia = str(direccion).strip().upper()
+    alias = {
+        "ARRIBA": "UP",
+        "W": "UP",
+        "N": "UP",
+        "ABAJO": "DOWN",
+        "S": "DOWN",
+        "SUR": "DOWN",
+        "IZQUIERDA": "LEFT",
+        "A": "LEFT",
+        "OESTE": "LEFT",
+        "DERECHA": "RIGHT",
+        "D": "RIGHT",
+        "ESTE": "RIGHT",
+    }
+    resuelta = alias.get(limpia, limpia)
+    return resuelta if resuelta in DIRECCIONES_VALIDAS else None
+
+
+def dentro_de_tablero(fila: int, col: int, filas: int, columnas: int) -> bool:
+    """Comprueba si `(fila, col)` esta dentro de los limites de la grilla."""
+    return 0 <= fila < filas and 0 <= col < columnas
+
+
+def obtener_celda_segura(
+    grilla: List[List[str]],
+    fila: int,
+    col: int,
+    por_fuera: str = CELDA_MURO,
+) -> str:
+    """Retorna el codigo de celda en `(fila, col)` o `por_fuera` si excede bordes."""
+    filas = len(grilla)
+    columnas = len(grilla[0]) if filas > 0 else 0
+    if not dentro_de_tablero(fila, col, filas, columnas):
+        return por_fuera
+    return str(grilla[fila][col])
+
+
+def establecer_celda_segura(
+    grilla: List[List[str]],
+    fila: int,
+    col: int,
+    codigo: str,
+) -> bool:
+    """Escribe un codigo valido en `(fila, col)` si la coordenada existe."""
+    filas = len(grilla)
+    columnas = len(grilla[0]) if filas > 0 else 0
+    if not dentro_de_tablero(fila, col, filas, columnas):
+        return False
+    grilla[fila][col] = str(codigo)
+    return True
+
+
+def _detectar_portales_en_grilla(grilla: List[List[str]]) -> List[Dict[str, Any]]:
+    """Lista coordenadas de portales y los empareja en orden secuencial."""
+    coords: List[Tuple[int, int]] = []
+    for r, fila in enumerate(grilla):
+        for c, val in enumerate(fila):
+            if val == CELDA_PORTAL:
+                coords.append((r, c))
+
+    portales: List[Dict[str, Any]] = []
+    total = len(coords)
+    for idx, (r, c) in enumerate(coords):
+        if total >= 2:
+            destino_idx = (idx + 1) % total
+            dr, dc = coords[destino_idx]
+        else:
+            dr, dc = r, c
+        portales.append(
+            {
+                "id": idx + 1,
+                "fila": r,
+                "col": c,
+                "destino_fila": dr,
+                "destino_col": dc,
+            }
+        )
+    return portales
+
+
+def construir_estado_tablero_desde_mapa(
+    lineas_mapa: List[str],
+    nivel_numero: int = 1,
+    titulo_nivel: str = "Nivel Clasico",
+    infotrones_requeridos: Optional[int] = None,
+) -> EstadoTableroSupaplex:
+    """Construye un `EstadoTableroSupaplex` validado a partir de filas de texto."""
+    filas_limpias = [str(linea).rstrip("\r\n") for linea in lineas_mapa if str(linea).strip() != ""]
+    if not filas_limpias:
+        filas_limpias = [
+            "##########",
+            "#M..:*..E#",
+            "#...O....#",
+            "##########",
+        ]
+
+    max_cols = max(len(f) for f in filas_limpias)
+    grilla: List[List[str]] = []
+    enemigos: List[Dict[str, Any]] = []
+    murphy_r, murphy_c = 1, 1
+    murphy_encontrado = False
+    infotrones_en_mapa = 0
+
+    for r, linea in enumerate(filas_limpias):
+        fila_celdas: List[str] = []
+        for c in range(max_cols):
+            ch = linea[c] if c < len(linea) else CELDA_MURO
+            if ch not in CATALOGO_ENTIDADES_CLASICAS:
+                ch = CELDA_VACIO
+
+            if ch == CELDA_MURPHY and not murphy_encontrado:
+                murphy_r, murphy_c = r, c
+                murphy_encontrado = True
+                fila_celdas.append(CELDA_MURPHY)
+            elif ch == CELDA_MURPHY and murphy_encontrado:
+                fila_celdas.append(CELDA_VACIO)
+            elif ch in ENEMIGOS_MOVILES:
+                enemigos.append(
+                    asdict(
+                        EnemigoEstado(
+                            id_enemigo=f"enemy_{r}_{c}_{len(enemigos) + 1}",
+                            tipo=ch,
+                            fila=r,
+                            columna=c,
+                            direccion="LEFT" if ch == CELDA_SNIK_SNAK else "UP",
+                            giro_preferido="LEFT" if ch == CELDA_SNIK_SNAK else "RIGHT",
+                            vivo=True,
+                            cooldown_paso=0,
+                        )
+                    )
+                )
+                fila_celdas.append(ch)
+            else:
+                if ch == CELDA_INFOTRON:
+                    infotrones_en_mapa += 1
+                fila_celdas.append(ch)
+        grilla.append(fila_celdas)
+
+    if not murphy_encontrado:
+        for r in range(1, len(grilla) - 1):
+            for c in range(1, max_cols - 1):
+                if grilla[r][c] in (CELDA_VACIO, CELDA_BASE):
+                    murphy_r, murphy_c = r, c
+                    grilla[r][c] = CELDA_MURPHY
+                    murphy_encontrado = True
+                    break
+            if murphy_encontrado:
+                break
+
+    requeridos = (
+        parsear_entero_seguro(infotrones_requeridos, defecto=infotrones_en_mapa, minimo=0)
+        if infotrones_requeridos is not None
+        else infotrones_en_mapa
+    )
+    if infotrones_en_mapa > 0 and requeridos > infotrones_en_mapa:
+        requeridos = infotrones_en_mapa
+
+    portales = _detectar_portales_en_grilla(grilla)
+    salida_abierta_inicial = requeridos <= 0
+
+    return EstadoTableroSupaplex(
+        nivel_numero=parsear_entero_seguro(nivel_numero, defecto=1, minimo=1),
+        titulo_nivel=limpiar_texto_base(titulo_nivel) or f"Nivel {nivel_numero}",
+        filas=len(grilla),
+        columnas=max_cols,
+        grilla=grilla,
+        murphy_fila=murphy_r,
+        murphy_col=murphy_c,
+        murphy_dir="RIGHT",
+        murphy_vivo=True,
+        infotrones_recolectados=0,
+        infotrones_requeridos=requeridos,
+        salida_abierta=salida_abierta_inicial,
+        salida_alcanzada=False,
+        movimientos=0,
+        zonks_caidos=0,
+        enemigos_eliminados=0,
+        enemigos=enemigos,
+        portales=portales,
+        mensaje_estado="Tablero listo. Recolecta los Infotrones y ve a la salida.",
+    )
+
+
+def clonar_estado_tablero(tablero_dict: Dict[str, Any]) -> EstadoTableroSupaplex:
+    """Reconstruye de forma segura un `EstadoTableroSupaplex` desde un dict."""
+    grilla_raw = tablero_dict.get("grilla")
+    grilla_copia: List[List[str]] = []
+    if isinstance(grilla_raw, list):
+        for fila in grilla_raw:
+            if isinstance(fila, list):
+                grilla_copia.append([str(c) for c in fila])
+
+    filas = len(grilla_copia)
+    cols = len(grilla_copia[0]) if filas > 0 else 0
+
+    return EstadoTableroSupaplex(
+        nivel_numero=parsear_entero_seguro(tablero_dict.get("nivel_numero"), defecto=1, minimo=1),
+        titulo_nivel=str(tablero_dict.get("titulo_nivel") or "Nivel Clasico"),
+        filas=filas,
+        columnas=cols,
+        grilla=grilla_copia,
+        murphy_fila=parsear_entero_seguro(tablero_dict.get("murphy_fila"), defecto=0, minimo=0),
+        murphy_col=parsear_entero_seguro(tablero_dict.get("murphy_col"), defecto=0, minimo=0),
+        murphy_dir=normalizar_direccion_murphy(tablero_dict.get("murphy_dir")) or "RIGHT",
+        murphy_vivo=parsear_booleano_seguro(tablero_dict.get("murphy_vivo"), defecto=True),
+        infotrones_recolectados=parsear_entero_seguro(
+            tablero_dict.get("infotrones_recolectados"), defecto=0, minimo=0
+        ),
+        infotrones_requeridos=parsear_entero_seguro(
+            tablero_dict.get("infotrones_requeridos"), defecto=0, minimo=0
+        ),
+        salida_abierta=parsear_booleano_seguro(tablero_dict.get("salida_abierta"), defecto=False),
+        salida_alcanzada=parsear_booleano_seguro(tablero_dict.get("salida_alcanzada"), defecto=False),
+        movimientos=parsear_entero_seguro(tablero_dict.get("movimientos"), defecto=0, minimo=0),
+        zonks_caidos=parsear_entero_seguro(tablero_dict.get("zonks_caidos"), defecto=0, minimo=0),
+        enemigos_eliminados=parsear_entero_seguro(
+            tablero_dict.get("enemigos_eliminados"), defecto=0, minimo=0
+        ),
+        enemigos=list(tablero_dict.get("enemigos")) if isinstance(tablero_dict.get("enemigos"), list) else [],
+        portales=list(tablero_dict.get("portales")) if isinstance(tablero_dict.get("portales"), list) else [],
+        mensaje_estado=str(tablero_dict.get("mensaje_estado") or "Estado sincronizado."),
+    )
+
+
+def _buscar_destino_portal(
+    portales: List[Dict[str, Any]],
+    fila: int,
+    col: int,
+) -> Optional[Tuple[int, int]]:
+    """Devuelve las coordenadas destino asociadas a un portal si existen."""
+    for p in portales:
+        if int(p.get("fila", -1)) == fila and int(p.get("col", -1)) == col:
+            return int(p.get("destino_fila", fila)), int(p.get("destino_col", col))
+    return None
+
+
+def ejecutar_paso_murphy(
+    tablero_actual: EstadoTableroSupaplex,
+    direccion_raw: Any,
+) -> ResultadoAccionMurphy:
+    """Aplica el movimiento o empuje de Murphy respetando reglas clasicas."""
+    direccion = normalizar_direccion_murphy(direccion_raw)
+    if direccion is None:
+        return ResultadoAccionMurphy(
+            ok=False,
+            accion="movimiento_invalido",
+            direccion=None,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=False,
+            nivel_completado=False,
+            motivo="Direccion no valida. Usa UP, DOWN, LEFT o RIGHT.",
+            tablero=asdict(tablero_actual),
+        )
+
+    tablero_actual.murphy_dir = direccion
+
+    if not tablero_actual.murphy_vivo:
+        return ResultadoAccionMurphy(
+            ok=False,
+            accion="murphy_sin_vida",
+            direccion=direccion,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=True,
+            nivel_completado=False,
+            motivo="Murphy fue eliminado. Reinicia el nivel para intentarlo de nuevo.",
+            tablero=asdict(tablero_actual),
+        )
+
+    if tablero_actual.salida_alcanzada:
+        return ResultadoAccionMurphy(
+            ok=True,
+            accion="nivel_ya_completado",
+            direccion=direccion,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=False,
+            nivel_completado=True,
+            motivo="El nivel ya fue completado.",
+            tablero=asdict(tablero_actual),
+        )
+
+    dr, dc = DELTAS_DIRECCION[direccion]
+    r_act, c_act = tablero_actual.murphy_fila, tablero_actual.murphy_col
+    r_sig, c_sig = r_act + dr, c_act + dc
+
+    if not dentro_de_tablero(r_sig, c_sig, tablero_actual.filas, tablero_actual.columnas):
+        return ResultadoAccionMurphy(
+            ok=False,
+            accion="borde_tablero",
+            direccion=direccion,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=False,
+            nivel_completado=False,
+            motivo="Limite del tablero alcanzado.",
+            tablero=asdict(tablero_actual),
+        )
+
+    celda_sig = obtener_celda_segura(tablero_actual.grilla, r_sig, c_sig)
+
+    # Caso 1: Empujar un Zonk horizontalmente si hay espacio libre detras
+    if celda_sig == CELDA_ZONK and direccion in ("LEFT", "RIGHT"):
+        r_detras, c_detras = r_sig + dr, c_sig + dc
+        celda_detras = obtener_celda_segura(tablero_actual.grilla, r_detras, c_detras)
+        if celda_detras == CELDA_VACIO:
+            establecer_celda_segura(tablero_actual.grilla, r_detras, c_detras, CELDA_ZONK)
+            establecer_celda_segura(tablero_actual.grilla, r_sig, c_sig, CELDA_MURPHY)
+            establecer_celda_segura(tablero_actual.grilla, r_act, c_act, CELDA_VACIO)
+            tablero_actual.murphy_fila, tablero_actual.murphy_col = r_sig, c_sig
+            tablero_actual.movimientos += 1
+            tablero_actual.mensaje_estado = f"Murphy empujo un Zonk hacia {direccion}."
+            return ResultadoAccionMurphy(
+                ok=True,
+                accion="empujar_zonk",
+                direccion=direccion,
+                movio_murphy=True,
+                empujo_zonk=True,
+                recolecto_infotron=False,
+                entro_portal=False,
+                murphy_eliminado=False,
+                nivel_completado=False,
+                motivo="Zonk empujado exitosamente.",
+                tablero=asdict(tablero_actual),
+            )
+        return ResultadoAccionMurphy(
+            ok=False,
+            accion="zonk_bloqueado",
+            direccion=direccion,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=False,
+            nivel_completado=False,
+            motivo="No hay espacio libre detras del Zonk para empujarlo.",
+            tablero=asdict(tablero_actual),
+        )
+
+    # Caso 2: Contacto con enemigo o Zonk no empujable o muro
+    if celda_sig in ENEMIGOS_MOVILES:
+        establecer_celda_segura(tablero_actual.grilla, r_act, c_act, CELDA_VACIO)
+        tablero_actual.murphy_vivo = False
+        tablero_actual.mensaje_estado = "Murphy choco contra un enemigo."
+        return ResultadoAccionMurphy(
+            ok=True,
+            accion="colision_enemigo",
+            direccion=direccion,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=True,
+            nivel_completado=False,
+            motivo="Eliminado por contacto directo con un enemigo.",
+            tablero=asdict(tablero_actual),
+        )
+
+    if celda_sig not in (CELDA_VACIO, CELDA_BASE, CELDA_INFOTRON, CELDA_SALIDA, CELDA_PORTAL):
+        return ResultadoAccionMurphy(
+            ok=False,
+            accion="camino_bloqueado",
+            direccion=direccion,
+            movio_murphy=False,
+            empujo_zonk=False,
+            recolecto_infotron=False,
+            entro_portal=False,
+            murphy_eliminado=False,
+            nivel_completado=False,
+            motivo=f"Celda bloqueada por '{celda_sig}'.",
+            tablero=asdict(tablero_actual),
+        )
+
+    recolecto = celda_sig == CELDA_INFOTRON
+    entro_portal = False
+    completo_nivel = False
+
+    if recolecto:
+        tablero_actual.infotrones_recolectados += 1
+        if tablero_actual.infotrones_recolectados >= tablero_actual.infotrones_requeridos:
+            tablero_actual.salida_abierta = True
+
+    if celda_sig == CELDA_SALIDA:
+        if tablero_actual.salida_abierta:
+            completo_nivel = True
+            tablero_actual.salida_alcanzada = True
+        else:
+            faltan = max(0, tablero_actual.infotrones_requeridos - tablero_actual.infotrones_recolectados)
+            return ResultadoAccionMurphy(
+                ok=False,
+                accion="salida_cerrada",
+                direccion=direccion,
+                movio_murphy=False,
+                empujo_zonk=False,
+                recolecto_infotron=False,
+                entro_portal=False,
+                murphy_eliminado=False,
+                nivel_completado=False,
+                motivo=f"La salida aun esta cerrada. Faltan {faltan} Infotron(es).",
+                tablero=asdict(tablero_actual),
+            )
+
+    establecer_celda_segura(tablero_actual.grilla, r_act, c_act, CELDA_VACIO)
+    destino_portal = _buscar_destino_portal(tablero_actual.portales, r_sig, c_sig) if celda_sig == CELDA_PORTAL else None
+
+    if destino_portal is not None:
+        pr, pc = destino_portal
+        celda_dest = obtener_celda_segura(tablero_actual.grilla, pr, pc)
+        if celda_dest in (CELDA_VACIO, CELDA_BASE, CELDA_INFOTRON, CELDA_SALIDA):
+            if celda_dest == CELDA_INFOTRON:
+                tablero_actual.infotrones_recolectados += 1
+                recolecto = True
+                if tablero_actual.infotrones_recolectados >= tablero_actual.infotrones_requeridos:
+                    tablero_actual.salida_abierta = True
+            if celda_dest == CELDA_SALIDA and tablero_actual.salida_abierta:
+                completo_nivel = True
+                tablero_actual.salida_alcanzada = True
+            establecer_celda_segura(tablero_actual.grilla, pr, pc, CELDA_MURPHY)
+            tablero_actual.murphy_fila, tablero_actual.murphy_col = pr, pc
+            entro_portal = True
+        else:
+            establecer_celda_segura(tablero_actual.grilla, r_sig, c_sig, CELDA_MURPHY)
+            tablero_actual.murphy_fila, tablero_actual.murphy_col = r_sig, c_sig
+    else:
+        establecer_celda_segura(tablero_actual.grilla, r_sig, c_sig, CELDA_MURPHY)
+        tablero_actual.murphy_fila, tablero_actual.murphy_col = r_sig, c_sig
+
+    tablero_actual.movimientos += 1
+    if completo_nivel:
+        tablero_actual.mensaje_estado = f"Nivel {tablero_actual.nivel_numero} completado con exito."
+    elif entro_portal:
+        tablero_actual.mensaje_estado = "Murphy cruzo un portal."
+    elif recolecto:
+        tablero_actual.mensaje_estado = (
+            f"Infotron recolectado ({tablero_actual.infotrones_recolectados}/{tablero_actual.infotrones_requeridos})."
+        )
+    else:
+        tablero_actual.mensaje_estado = f"Murphy avanzo hacia {direccion}."
+
+    return ResultadoAccionMurphy(
+        ok=True,
+        accion="nivel_completado" if completo_nivel else ("portal" if entro_portal else "avanzar"),
+        direccion=direccion,
+        movio_murphy=True,
+        empujo_zonk=False,
+        recolecto_infotron=recolecto,
+        entro_portal=entro_portal,
+        murphy_eliminado=False,
+        nivel_completado=completo_nivel,
+        motivo=tablero_actual.mensaje_estado,
+        tablero=asdict(tablero_actual),
+    )
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 2 (ENTIDADES Y TABLERO BASE)
+# ==============================================================================
+
+@app.route("/parte-2", methods=["GET"])
+@app.route("/juego/entidades", methods=["GET"])
+def ruta_entidades_parte_2():
+    """Devuelve el catalogo de entidades clasicas y reglas del tablero."""
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEGUNDA,
+            "total_partes": TOTAL_PARTES,
+            "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            "entidades": {k: asdict(v) for k, v in CATALOGO_ENTIDADES_CLASICAS.items()},
+            "direcciones_validas": list(DIRECCIONES_VALIDAS),
+        }
+    )
+
+
+@app.route("/juego/tablero/prueba", methods=["POST", "GET"])
+def ruta_tablero_prueba_parte_2():
+    """Construye un tablero de prueba y aplica opcionalmente una direccion."""
+    lineas_mapa: Optional[List[str]] = None
+    direccion: Optional[str] = None
+    titulo = "Tablero Prueba Parte 2"
+    nivel = 1
+
+    if request.method == "POST":
+        datos = request.get_json(silent=True)
+        if isinstance(datos, dict):
+            if isinstance(datos.get("mapa"), list):
+                lineas_mapa = [str(x) for x in datos.get("mapa")]
+            elif isinstance(datos.get("mapa"), str):
+                lineas_mapa = datos.get("mapa").splitlines()
+            direccion = datos.get("direccion")
+            titulo = str(datos.get("titulo") or titulo)
+            nivel = parsear_entero_seguro(datos.get("nivel"), defecto=1, minimo=1)
+    else:
+        direccion = request.args.get("direccion")
+        titulo = str(request.args.get("titulo") or titulo)
+        nivel = parsear_entero_seguro(request.args.get("nivel"), defecto=1, minimo=1)
+
+    mapa_base = lineas_mapa or [
+        "############",
+        "#M.:*..O..E#",
+        "#..:::.....#",
+        "#.....*..O.#",
+        "############",
+    ]
+    tablero = construir_estado_tablero_desde_mapa(
+        lineas_mapa=mapa_base,
+        nivel_numero=nivel,
+        titulo_nivel=titulo,
+    )
+
+    accion_res: Optional[Dict[str, Any]] = None
+    if direccion:
+        paso = ejecutar_paso_murphy(tablero, direccion)
+        accion_res = asdict(paso)
+
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEGUNDA,
+            "tablero": asdict(tablero),
+            "ultima_accion": accion_res,
+        }
+    )
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
