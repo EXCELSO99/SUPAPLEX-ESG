@@ -2095,6 +2095,423 @@ def ruta_turno_integrado_parte_4():
             "turno": asdict(turno),
         }
     )
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 5 DE 7
+# ==============================================================================
+# Catalogo amplio y variado de niveles clasicos/recreados estilo Supaplex con
+# TODOS los niveles desbloqueados desde el primer momento, validacion de mapas,
+# generacion de tableros iniciales, inspeccion de niveles, navegacion libre
+# entre niveles y rutas HTTP de catalogo/carga.
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_QUINTA: int = 5
+TOTAL_NIVELES_CATALOGO: int = 12
+
+
+@dataclass
+class DefinicionNivelSupaplex:
+    numero: int
+    codigo: str
+    titulo: str
+    dificultad: str
+    pista_clasica: str
+    infotrones_requeridos_sugeridos: Optional[int]
+    desbloqueado: bool
+    lineas_mapa: List[str]
+
+
+@dataclass
+class ResumenNivelCatalogo:
+    numero: int
+    codigo: str
+    titulo: str
+    dificultad: str
+    desbloqueado: bool
+    filas: int
+    columnas: int
+    infotrones_en_mapa: int
+    infotrones_requeridos: int
+    zonks_en_mapa: int
+    enemigos_en_mapa: int
+    portales_en_mapa: int
+    pista_clasica: str
+
+
+def _crear_catalogo_niveles_supaplex() -> Dict[int, DefinicionNivelSupaplex]:
+    """Construye el catalogo de niveles con acceso libre desde el inicio."""
+    niveles_raw: List[Tuple[int, str, str, str, str, Optional[int], List[str]]] = [
+        (
+            1,
+            "LVL-01",
+            "Inicio del Circuito",
+            "Clasico Inicial",
+            "Limpia la base con cuidado, recoge los Infotrones y evita dejar Zonks sueltos sobre tu cabeza.",
+            3,
+            [
+                "################",
+                "#M..:*..:*..*..#",
+                "#..:::..:::..E.#",
+                "#....O....O....#",
+                "#..*...::...*..#",
+                "################",
+            ],
+        ),
+        (
+            2,
+            "LVL-02",
+            "Caida y Rodadura",
+            "Clasico Inicial",
+            "Los Zonks e Infotrones ruedan hacia los lados libres si estan sobre otro Zonk o Infotron.",
+            4,
+            [
+                "################",
+                "#M...#...*...E.#",
+                "#....#..O#.....#",
+                "#..*....O....*.#",
+                "#..::..OO..::..#",
+                "#.....*..*.....#",
+                "################",
+            ],
+        ),
+        (
+            3,
+            "LVL-03",
+            "Pasillo de Snik Snaks",
+            "Intermedio",
+            "Observa el patron de giro de los Snik Snaks o dejales caer un Zonk encima.",
+            4,
+            [
+                "##################",
+                "#M..::...O....*..#",
+                "#..::..#####..::.#",
+                "#..*...#...#..*..#",
+                "#......# S #.....#",
+                "#..::..#####..E..#",
+                "##################",
+            ],
+        ),
+        (
+            4,
+            "LVL-04",
+            "Nucleo de Electrones",
+            "Intermedio",
+            "Al aplastar un Electron con un Zonk o Infotron, suele transformarse en un Infotron extra.",
+            5,
+            [
+                "##################",
+                "#M...*..O..*...E.#",
+                "#..====...====...#",
+                "#..*....X....*...#",
+                "#..:::.....:::...#",
+                "#....O..*..O.....#",
+                "##################",
+            ],
+        ),
+        (
+            5,
+            "LVL-05",
+            "Puertos de Memoria",
+            "Intermedio",
+            "Cruza los portales (P) para saltar entre sectores del tablero y completar los Infotrones.",
+            5,
+            [
+                "##################",
+                "#M..P..::...*..E.#",
+                "#.....O..##..O...#",
+                "#..*.....##...*..#",
+                "#..:::.......P...#",
+                "#.....*..O..*....#",
+                "##################",
+            ],
+        ),
+        (
+            6,
+            "LVL-06",
+            "Avalancha Controlada",
+            "Avanzado",
+            "No retires el soporte inferior de una columna de Zonks sin tener salida lateral.",
+            6,
+            [
+                "####################",
+                "#M...O..O..O...*..E#",
+                "#....O..O..O...::..#",
+                "#..*...........*...#",
+                "#..:::..####..:::..#",
+                "#.......#  #.......#",
+                "#..*....#  #..*....#",
+                "####################",
+            ],
+        ),
+        (
+            7,
+            "LVL-07",
+            "Laberinto de Datos",
+            "Avanzado",
+            "Planifica el orden de limpieza de la base para no encerrar los ultimos Infotrones.",
+            6,
+            [
+                "####################",
+                "#M..::...*...::..E.#",
+                "#..#..=====..#..*..#",
+                "#..#..*...*..#..::.#",
+                "#..===..O..===.....#",
+                "#..*....S....*..O..#",
+                "#..:::.......:::...#",
+                "####################",
+            ],
+        ),
+        (
+            8,
+            "LVL-08",
+            "Doble Patrulla",
+            "Avanzado",
+            "Combina empuje horizontal de Zonks con gravedad para limpiar ambos enemigos.",
+            6,
+            [
+                "####################",
+                "#M...*..O...*...E..#",
+                "#..:::......:::....#",
+                "#.....S...X........#",
+                "#..====.....====...#",
+                "#..*...O...O...*...#",
+                "#..:::.........:::..#",
+                "####################",
+            ],
+        ),
+        (
+            9,
+            "LVL-09",
+            "Camara de Portales",
+            "Experto",
+            "Usa los portales con precision y revisa donde caes para evitar quedar bloqueado.",
+            7,
+            [
+                "######################",
+                "#M..P...*...O....*..E#",
+                "#......###...###.....#",
+                "#..*...#P#...#S#..*..#",
+                "#..:::...........:::..#",
+                "#....O..*..X..*..O...#",
+                "#..:::...........:::..#",
+                "######################",
+            ],
+        ),
+        (
+            10,
+            "LVL-10",
+            "Reactor de Infotrones",
+            "Experto",
+            "Hay varios Infotrones en juego; recoge al menos los requeridos y abre la salida.",
+            7,
+            [
+                "######################",
+                "#M..*..O..*..O..*..E.#",
+                "#..:::...:::...:::...#",
+                "#.....#..*..#..*.....#",
+                "#..*..#..O..#..*..S..#",
+                "#..===.......===..O..#",
+                "#.....*..X..*.....*..#",
+                "######################",
+            ],
+        ),
+        (
+            11,
+            "LVL-11",
+            "Boveda Clasica",
+            "Experto",
+            "Cada movimiento cuenta: mide la caida de los Zonks antes de abrir paso.",
+            8,
+            [
+                "########################",
+                "#M..:::...*...O....*..E#",
+                "#..#..#..:::..#..:::...#",
+                "#..#..*.......*..O.....#",
+                "#..===..#####..===..S..#",
+                "#..*....# P #...*..X...#",
+                "#..:::..#####..:::..O..#",
+                "#.....*.......*.....*..#",
+                "########################",
+            ],
+        ),
+        (
+            12,
+            "LVL-12",
+            "Nucleo Final Murphy",
+            "Maestro Retro",
+            "Nivel sintetico final: gravedad, rodadura, enemigos y portales en un mismo tablero.",
+            8,
+            [
+                "########################",
+                "#M..*..O..*...P....*..E#",
+                "#..:::..:::..###..:::..#",
+                "#....O......# P #..O...#",
+                "#..*...====..###..===..#",
+                "#..:::..S...*...X...*..#",
+                "#....O..:::.....:::..O.#",
+                "#..*.......*..O....*...#",
+                "########################",
+            ],
+        ),
+    ]
+
+    catalogo: Dict[int, DefinicionNivelSupaplex] = {}
+    for num, cod, tit, dif, pista, req, mapa in niveles_raw:
+        catalogo[num] = DefinicionNivelSupaplex(
+            numero=num,
+            codigo=cod,
+            titulo=tit,
+            dificultad=dif,
+            pista_clasica=pista,
+            infotrones_requeridos_sugeridos=req,
+            desbloqueado=TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            lineas_mapa=list(mapa),
+        )
+    return catalogo
+
+
+CATALOGO_NIVELES_SUPAPLEX: Dict[int, DefinicionNivelSupaplex] = _crear_catalogo_niveles_supaplex()
+
+
+# ==============================================================================
+# FUNCIONES DE CONSULTA, VALIDACION Y CARGA DE NIVELES (PARTE 5)
+# ==============================================================================
+
+def obtener_definicion_nivel_supaplex(numero_nivel: Any) -> DefinicionNivelSupaplex:
+    """Obtiene una definicion de nivel valida; si excede el rango, cicla en modulo."""
+    n_req = parsear_entero_seguro(numero_nivel, defecto=1, minimo=1)
+    total = len(CATALOGO_NIVELES_SUPAPLEX)
+    if total <= 0:
+        return DefinicionNivelSupaplex(
+            numero=1,
+            codigo="LVL-01",
+            titulo="Nivel Base",
+            dificultad="Clasico Inicial",
+            pista_clasica="Recolecta los Infotrones y ve a la salida.",
+            infotrones_requeridos_sugeridos=1,
+            desbloqueado=True,
+            lineas_mapa=["######", "#M.*E#", "######"],
+        )
+    numero_mapeado = ((n_req - 1) % total) + 1
+    base = CATALOGO_NIVELES_SUPAPLEX[numero_mapeado]
+    if n_req == numero_mapeado:
+        return base
+
+    return DefinicionNivelSupaplex(
+        numero=n_req,
+        codigo=f"LVL-{n_req:02d}",
+        titulo=f"{base.titulo} (Ciclo {((n_req - 1) // total) + 1})",
+        dificultad=base.dificultad,
+        pista_clasica=base.pista_clasica,
+        infotrones_requeridos_sugeridos=base.infotrones_requeridos_sugeridos,
+        desbloqueado=TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        lineas_mapa=list(base.lineas_mapa),
+    )
+
+
+def cargar_tablero_nivel_supaplex(numero_nivel: Any = 1) -> Tuple[DefinicionNivelSupaplex, EstadoTableroSupaplex]:
+    """Instancia el estado inicial de tablero para el nivel solicitado."""
+    definicion = obtener_definicion_nivel_supaplex(numero_nivel)
+    tablero = construir_estado_tablero_desde_mapa(
+        lineas_mapa=definicion.lineas_mapa,
+        nivel_numero=definicion.numero,
+        titulo_nivel=definicion.titulo,
+        infotrones_requeridos=definicion.infotrones_requeridos_sugeridos,
+    )
+    return definicion, tablero
+
+
+def construir_resumen_nivel_catalogo(definicion: DefinicionNivelSupaplex) -> ResumenNivelCatalogo:
+    """Calcula metricas descriptivas de un nivel a partir de su estado inicial."""
+    _, tablero = cargar_tablero_nivel_supaplex(definicion.numero)
+    inf_mapa = 0
+    zonks_mapa = 0
+    for fila in tablero.grilla:
+        for celda in fila:
+            if celda == CELDA_INFOTRON:
+                inf_mapa += 1
+            elif celda == CELDA_ZONK:
+                zonks_mapa += 1
+
+    enemigos_vivos = sum(1 for e in tablero.enemigos if bool(e.get("vivo", True)))
+    return ResumenNivelCatalogo(
+        numero=definicion.numero,
+        codigo=definicion.codigo,
+        titulo=definicion.titulo,
+        dificultad=definicion.dificultad,
+        desbloqueado=TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        filas=tablero.filas,
+        columnas=tablero.columnas,
+        infotrones_en_mapa=inf_mapa,
+        infotrones_requeridos=tablero.infotrones_requeridos,
+        zonks_en_mapa=zonks_mapa,
+        enemigos_en_mapa=enemigos_vivos,
+        portales_en_mapa=len(tablero.portales),
+        pista_clasica=definicion.pista_clasica,
+    )
+
+
+def listar_niveles_supaplex() -> List[Dict[str, Any]]:
+    """Devuelve el catalogo completo de niveles con todos desbloqueados."""
+    resumenes: List[Dict[str, Any]] = []
+    for num in sorted(CATALOGO_NIVELES_SUPAPLEX.keys()):
+        resumenes.append(asdict(construir_resumen_nivel_catalogo(CATALOGO_NIVELES_SUPAPLEX[num])))
+    return resumenes
+
+
+def calcular_vecinos_nivel(numero_nivel: Any) -> Dict[str, int]:
+    """Calcula el numero de nivel anterior y siguiente para navegacion libre."""
+    actual = parsear_entero_seguro(numero_nivel, defecto=1, minimo=1)
+    total = max(1, len(CATALOGO_NIVELES_SUPAPLEX))
+    anterior = total if actual <= 1 else actual - 1
+    siguiente = actual + 1
+    return {
+        "actual": actual,
+        "anterior": anterior,
+        "siguiente": siguiente,
+        "total_base": total,
+        "todos_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+    }
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 5 (CATALOGO DE NIVELES DESBLOQUEADOS)
+# ==============================================================================
+
+@app.route("/parte-5", methods=["GET"])
+@app.route("/juego/niveles", methods=["GET"])
+def ruta_listar_niveles_parte_5():
+    """Devuelve todos los niveles disponibles con acceso libre desde el inicio."""
+    niveles = listar_niveles_supaplex()
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_QUINTA,
+            "total_partes": TOTAL_PARTES,
+            "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            "total_niveles": len(niveles),
+            "niveles": niveles,
+        }
+    )
+
+
+@app.route("/juego/niveles/<int:numero_nivel>", methods=["GET"])
+def ruta_obtener_nivel_parte_5(numero_nivel: int):
+    """Carga y devuelve el estado inicial de un nivel especifico."""
+    definicion, tablero = cargar_tablero_nivel_supaplex(numero_nivel)
+    vecinos = calcular_vecinos_nivel(definicion.numero)
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_QUINTA,
+            "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            "nivel": asdict(definicion),
+            "vecinos": vecinos,
+            "tablero": asdict(tablero),
+        }
+    )
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
