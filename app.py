@@ -2512,6 +2512,944 @@ def ruta_obtener_nivel_parte_5(numero_nivel: int):
             "tablero": asdict(tablero),
         }
     )
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 6 DE 8
+# ==============================================================================
+# Persistencia en SQLite (`murphy_core_parte6.sqlite3`) para:
+#   1. Sesiones y partidas guardadas por nivel (con todos los niveles
+#      desbloqueados desde el inicio).
+#   2. Registro de records, victorias, derrotas, movimientos y tiempos.
+#   3. Telemetria y estadisticas acumuladas de jugabilidad.
+#   4. Metadatos y endpoints de estado PWA / flujo de descarga APK.
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_SEXTA: int = 6
+TOTAL_PARTES_ACTUALIZADO: int = 8
+DB_FILE_MURPHY_P6: Path = DATA_DIR / "murphy_core_parte6.sqlite3"
+
+MAX_PARTIDAS_GUARDADAS: int = 200
+MAX_HISTORIAL_RESULTADOS: int = 500
+DEFAULT_LIMITE_CONSULTA_P6: int = 30
+
+_LOCK_DB_MURPHY_P6 = threading.RLock()
+
+
+@dataclass
+class PartidaGuardadaSupaplex:
+    id: int
+    clave_partida: str
+    nivel_numero: int
+    titulo_nivel: str
+    estado_nivel: str
+    movimientos: int
+    infotrones_recolectados: int
+    infotrones_requeridos: int
+    salida_abierta: bool
+    murphy_vivo: bool
+    tablero_json: str
+    actualizado_utc: str
+
+
+@dataclass
+class RecordNivelSupaplex:
+    nivel_numero: int
+    titulo_nivel: str
+    veces_jugado: int
+    veces_completado: int
+    veces_derrota: int
+    mejor_movimientos: Optional[int]
+    menor_duracion_seg: Optional[float]
+    ultimo_resultado: str
+    actualizado_utc: str
+
+
+@dataclass
+class ResumenPersistenciaParte6:
+    parte: int
+    total_partes: int
+    archivo_db: str
+    existe_db: bool
+    tamano_bytes: int
+    sqlite_version: str
+    journal_mode: str
+    total_partidas_guardadas: int
+    total_records_niveles: int
+    total_eventos_resultado: int
+    todos_niveles_desbloqueados: bool
+    inicializado_utc: str
+
+
+# ==============================================================================
+# INICIALIZACION Y ESQUEMA SQLITE DE LA PARTE 6
+# ==============================================================================
+
+def _abrir_conexion_murphy_p6() -> sqlite3.Connection:
+    """Abre conexion SQLite en modo WAL para persistencia del juego."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(
+        str(DB_FILE_MURPHY_P6),
+        timeout=DB_TIMEOUT_SEGUNDOS,
+        check_same_thread=False,
+    )
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA temp_store=MEMORY;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    return conn
+
+
+def _crear_esquema_murphy_p6(conn: sqlite3.Connection) -> None:
+    """Crea tablas e indices de partidas, records y resultados de nivel."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS partidas_guardadas_p6 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            clave_partida TEXT NOT NULL UNIQUE,
+            nivel_numero INTEGER NOT NULL DEFAULT 1,
+            titulo_nivel TEXT NOT NULL DEFAULT 'Nivel Clasico',
+            estado_nivel TEXT NOT NULL DEFAULT 'en_curso',
+            movimientos INTEGER NOT NULL DEFAULT 0,
+            infotrones_recolectados INTEGER NOT NULL DEFAULT 0,
+            infotrones_requeridos INTEGER NOT NULL DEFAULT 0,
+            salida_abierta INTEGER NOT NULL DEFAULT 0,
+            murphy_vivo INTEGER NOT NULL DEFAULT 1,
+            tablero_json TEXT NOT NULL,
+            actualizado_utc TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS records_nivel_p6 (
+            nivel_numero INTEGER PRIMARY KEY,
+            titulo_nivel TEXT NOT NULL DEFAULT 'Nivel Clasico',
+            veces_jugado INTEGER NOT NULL DEFAULT 0,
+            veces_completado INTEGER NOT NULL DEFAULT 0,
+            veces_derrota INTEGER NOT NULL DEFAULT 0,
+            mejor_movimientos INTEGER,
+            menor_duracion_seg REAL,
+            ultimo_resultado TEXT NOT NULL DEFAULT 'sin_registro',
+            actualizado_utc TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS historial_resultados_p6 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            clave_partida TEXT NOT NULL DEFAULT '',
+            nivel_numero INTEGER NOT NULL DEFAULT 1,
+            titulo_nivel TEXT NOT NULL DEFAULT 'Nivel Clasico',
+            resultado TEXT NOT NULL DEFAULT 'en_curso',
+            movimientos INTEGER NOT NULL DEFAULT 0,
+            duracion_seg REAL NOT NULL DEFAULT 0.0,
+            infotrones_recolectados INTEGER NOT NULL DEFAULT 0,
+            infotrones_requeridos INTEGER NOT NULL DEFAULT 0,
+            detalle TEXT NOT NULL DEFAULT '',
+            registrado_utc TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_partidas_p6_nivel
+        ON partidas_guardadas_p6 (nivel_numero, id DESC);
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_historial_p6_nivel
+        ON historial_resultados_p6 (nivel_numero, id DESC);
+        """
+    )
+    conn.commit()
+
+
+def _construir_clave_partida(nivel_numero: int, clave_opcional: Optional[str] = None) -> str:
+    """Genera o normaliza una clave unica para una partida guardada."""
+    if clave_opcional:
+        limpia = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(clave_opcional).strip())[:64]
+        if limpia:
+            return limpia
+    return f"nivel_{max(1, int(nivel_numero))}_activo"
+
+
+def inicializar_base_murphy_p6() -> ResumenPersistenciaParte6:
+    """Inicializa la base de datos SQLite de la Parte 6 y retorna su estado."""
+    with _LOCK_DB_MURPHY_P6:
+        conn = _abrir_conexion_murphy_p6()
+        try:
+            _crear_esquema_murphy_p6(conn)
+            version_sqlite = str(conn.execute("SELECT sqlite_version();").fetchone()[0])
+            modo_journal = str(conn.execute("PRAGMA journal_mode;").fetchone()[0])
+            tot_partidas = int(
+                conn.execute("SELECT COUNT(*) FROM partidas_guardadas_p6;").fetchone()[0]
+            )
+            tot_records = int(
+                conn.execute("SELECT COUNT(*) FROM records_nivel_p6;").fetchone()[0]
+            )
+            tot_hist = int(
+                conn.execute("SELECT COUNT(*) FROM historial_resultados_p6;").fetchone()[0]
+            )
+        finally:
+            conn.close()
+
+    resumen = ResumenPersistenciaParte6(
+        parte=PARTE_SEXTA,
+        total_partes=TOTAL_PARTES_ACTUALIZADO,
+        archivo_db=str(DB_FILE_MURPHY_P6),
+        existe_db=DB_FILE_MURPHY_P6.exists(),
+        tamano_bytes=int(DB_FILE_MURPHY_P6.stat().st_size) if DB_FILE_MURPHY_P6.exists() else 0,
+        sqlite_version=version_sqlite,
+        journal_mode=modo_journal,
+        total_partidas_guardadas=tot_partidas,
+        total_records_niveles=tot_records,
+        total_eventos_resultado=tot_hist,
+        todos_niveles_desbloqueados=TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        inicializado_utc=obtener_timestamp_utc(),
+    )
+
+    escribir_evento_log(
+        mensaje=(
+            f"Parte {PARTE_SEXTA}/{TOTAL_PARTES_ACTUALIZADO} SQLite lista "
+            f"(partidas={tot_partidas}, records={tot_records}, eventos={tot_hist})."
+        ),
+        nivel="INFO",
+        categoria="PERSISTENCIA_P6",
+        metadatos={
+            "archivo_db": str(DB_FILE_MURPHY_P6),
+            "total_partidas": tot_partidas,
+        },
+    )
+    return resumen
+
+
+# ==============================================================================
+# OPERACIONES DE GUARDADO, CARGA Y RECORDS EN SQLITE (PARTE 6)
+# ==============================================================================
+
+def guardar_partida_en_sqlite_p6(
+    tablero: EstadoTableroSupaplex,
+    clave_partida: Optional[str] = None,
+    estado_nivel: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Guarda o actualiza una partida en curso o finalizada en SQLite."""
+    clave = _construir_clave_partida(tablero.nivel_numero, clave_partida)
+    estado_calc = str(estado_nivel or _evaluar_estado_global_nivel(tablero)).strip().lower()
+    if estado_calc not in ("en_curso", "completado", "derrota", "pausada"):
+        estado_calc = "en_curso"
+
+    ahora_utc = obtener_timestamp_utc()
+    tablero_dict = asdict(tablero)
+    tablero_json = json.dumps(tablero_dict, ensure_ascii=False)
+
+    with _LOCK_DB_MURPHY_P6:
+        conn = _abrir_conexion_murphy_p6()
+        try:
+            _crear_esquema_murphy_p6(conn)
+            conn.execute(
+                """
+                INSERT INTO partidas_guardadas_p6 (
+                    clave_partida,
+                    nivel_numero,
+                    titulo_nivel,
+                    estado_nivel,
+                    movimientos,
+                    infotrones_recolectados,
+                    infotrones_requeridos,
+                    salida_abierta,
+                    murphy_vivo,
+                    tablero_json,
+                    actualizado_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(clave_partida) DO UPDATE SET
+                    nivel_numero = excluded.nivel_numero,
+                    titulo_nivel = excluded.titulo_nivel,
+                    estado_nivel = excluded.estado_nivel,
+                    movimientos = excluded.movimientos,
+                    infotrones_recolectados = excluded.infotrones_recolectados,
+                    infotrones_requeridos = excluded.infotrones_requeridos,
+                    salida_abierta = excluded.salida_abierta,
+                    murphy_vivo = excluded.murphy_vivo,
+                    tablero_json = excluded.tablero_json,
+                    actualizado_utc = excluded.actualizado_utc;
+                """,
+                (
+                    clave,
+                    int(tablero.nivel_numero),
+                    str(tablero.titulo_nivel),
+                    estado_calc,
+                    int(tablero.movimientos),
+                    int(tablero.infotrones_recolectados),
+                    int(tablero.infotrones_requeridos),
+                    1 if tablero.salida_abierta else 0,
+                    1 if tablero.murphy_vivo else 0,
+                    tablero_json,
+                    ahora_utc,
+                ),
+            )
+
+            # Mantener acotado el numero maximo de partidas guardadas
+            exceso = conn.execute(
+                "SELECT COUNT(*) FROM partidas_guardadas_p6;"
+            ).fetchone()[0] - MAX_PARTIDAS_GUARDADAS
+            if exceso > 0:
+                conn.execute(
+                    """
+                    DELETE FROM partidas_guardadas_p6
+                    WHERE id IN (
+                        SELECT id FROM partidas_guardadas_p6
+                        ORDER BY id ASC
+                        LIMIT ?
+                    );
+                    """,
+                    (int(exceso),),
+                )
+
+            fila = conn.execute(
+                "SELECT * FROM partidas_guardadas_p6 WHERE clave_partida = ?;",
+                (clave,),
+            ).fetchone()
+            conn.commit()
+        finally:
+            conn.close()
+
+    registro = PartidaGuardadaSupaplex(
+        id=int(fila["id"]),
+        clave_partida=str(fila["clave_partida"]),
+        nivel_numero=int(fila["nivel_numero"]),
+        titulo_nivel=str(fila["titulo_nivel"]),
+        estado_nivel=str(fila["estado_nivel"]),
+        movimientos=int(fila["movimientos"]),
+        infotrones_recolectados=int(fila["infotrones_recolectados"]),
+        infotrones_requeridos=int(fila["infotrones_requeridos"]),
+        salida_abierta=bool(int(fila["salida_abierta"])),
+        murphy_vivo=bool(int(fila["murphy_vivo"])),
+        tablero_json=str(fila["tablero_json"]),
+        actualizado_utc=str(fila["actualizado_utc"]),
+    )
+
+    escribir_auditoria(
+        accion="GUARDAR_PARTIDA_P6",
+        detalle=f"Partida '{clave}' guardada en nivel {registro.nivel_numero} ({registro.estado_nivel}).",
+        metadatos={
+            "clave_partida": clave,
+            "nivel_numero": registro.nivel_numero,
+            "movimientos": registro.movimientos,
+        },
+    )
+
+    return {
+        "partida_id": registro.id,
+        "clave_partida": registro.clave_partida,
+        "nivel_numero": registro.nivel_numero,
+        "titulo_nivel": registro.titulo_nivel,
+        "estado_nivel": registro.estado_nivel,
+        "movimientos": registro.movimientos,
+        "infotrones_recolectados": registro.infotrones_recolectados,
+        "infotrones_requeridos": registro.infotrones_requeridos,
+        "salida_abierta": registro.salida_abierta,
+        "murphy_vivo": registro.murphy_vivo,
+        "actualizado_utc": registro.actualizado_utc,
+        "tablero": tablero_dict,
+    }
+
+
+def cargar_partida_desde_sqlite_p6(
+    clave_partida: Optional[str] = None,
+    nivel_numero: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Recupera una partida guardada por clave o por numero de nivel."""
+    with _LOCK_DB_MURPHY_P6:
+        conn = _abrir_conexion_murphy_p6()
+        try:
+            _crear_esquema_murphy_p6(conn)
+            fila = None
+            if clave_partida:
+                clave = _construir_clave_partida(nivel_numero or 1, clave_partida)
+                fila = conn.execute(
+                    "SELECT * FROM partidas_guardadas_p6 WHERE clave_partida = ?;",
+                    (clave,),
+                ).fetchone()
+            if fila is None and nivel_numero is not None:
+                n_limpio = parsear_entero_seguro(nivel_numero, defecto=1, minimo=1)
+                fila = conn.execute(
+                    """
+                    SELECT * FROM partidas_guardadas_p6
+                    WHERE nivel_numero = ?
+                    ORDER BY id DESC
+                    LIMIT 1;
+                    """,
+                    (n_limpio,),
+                ).fetchone()
+        finally:
+            conn.close()
+
+    if fila is None:
+        return None
+
+    try:
+        tablero_dict = json.loads(str(fila["tablero_json"]))
+        if not isinstance(tablero_dict, dict):
+            tablero_dict = asdict(cargar_tablero_nivel_supaplex(int(fila["nivel_numero"]))[1])
+    except json.JSONDecodeError:
+        tablero_dict = asdict(cargar_tablero_nivel_supaplex(int(fila["nivel_numero"]))[1])
+
+    return {
+        "partida_id": int(fila["id"]),
+        "clave_partida": str(fila["clave_partida"]),
+        "nivel_numero": int(fila["nivel_numero"]),
+        "titulo_nivel": str(fila["titulo_nivel"]),
+        "estado_nivel": str(fila["estado_nivel"]),
+        "movimientos": int(fila["movimientos"]),
+        "infotrones_recolectados": int(fila["infotrones_recolectados"]),
+        "infotrones_requeridos": int(fila["infotrones_requeridos"]),
+        "salida_abierta": bool(int(fila["salida_abierta"])),
+        "murphy_vivo": bool(int(fila["murphy_vivo"])),
+        "actualizado_utc": str(fila["actualizado_utc"]),
+        "tablero": tablero_dict,
+    }
+
+
+def listar_partidas_guardadas_p6(limite: int = DEFAULT_LIMITE_CONSULTA_P6) -> List[Dict[str, Any]]:
+    """Lista las partidas guardadas mas recientes sin devolver grillas pesadas."""
+    limite_seguro = parsear_entero_seguro(
+        limite, defecto=DEFAULT_LIMITE_CONSULTA_P6, minimo=1, maximo=MAX_PARTIDAS_GUARDADAS
+    )
+    with _LOCK_DB_MURPHY_P6:
+        conn = _abrir_conexion_murphy_p6()
+        try:
+            _crear_esquema_murphy_p6(conn)
+            filas = conn.execute(
+                """
+                SELECT
+                    id,
+                    clave_partida,
+                    nivel_numero,
+                    titulo_nivel,
+                    estado_nivel,
+                    movimientos,
+                    infotrones_recolectados,
+                    infotrones_requeridos,
+                    salida_abierta,
+                    murphy_vivo,
+                    actualizado_utc
+                FROM partidas_guardadas_p6
+                ORDER BY id DESC
+                LIMIT ?;
+                """,
+                (limite_seguro,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+    return [
+        {
+            "id": int(f["id"]),
+            "clave_partida": str(f["clave_partida"]),
+            "nivel_numero": int(f["nivel_numero"]),
+            "titulo_nivel": str(f["titulo_nivel"]),
+            "estado_nivel": str(f["estado_nivel"]),
+            "movimientos": int(f["movimientos"]),
+            "infotrones_recolectados": int(f["infotrones_recolectados"]),
+            "infotrones_requeridos": int(f["infotrones_requeridos"]),
+            "salida_abierta": bool(int(f["salida_abierta"])),
+            "murphy_vivo": bool(int(f["murphy_vivo"])),
+            "actualizado_utc": str(f["actualizado_utc"]),
+        }
+        for f in filas
+    ]
+
+
+def registrar_resultado_y_record_p6(
+    nivel_numero: Any,
+    resultado: str,
+    movimientos: int = 0,
+    duracion_seg: float = 0.0,
+    infotrones_recolectados: int = 0,
+    infotrones_requeridos: int = 0,
+    clave_partida: Optional[str] = None,
+    detalle: str = "",
+) -> Dict[str, Any]:
+    """Actualiza el record por nivel y agrega un evento al historial de partidas."""
+    n_limpio = parsear_entero_seguro(nivel_numero, defecto=1, minimo=1)
+    definicion = obtener_definicion_nivel_supaplex(n_limpio)
+    titulo = definicion.titulo
+    res_limpio = str(resultado or "en_curso").strip().lower()
+    if res_limpio not in ("completado", "derrota", "reinicio", "en_curso"):
+        res_limpio = "en_curso"
+
+    movs_limpios = parsear_entero_seguro(movimientos, defecto=0, minimo=0)
+    dur_limpia = round(max(0.0, float(duracion_seg or 0.0)), 3)
+    inf_rec = parsear_entero_seguro(infotrones_recolectados, defecto=0, minimo=0)
+    inf_req = parsear_entero_seguro(infotrones_requeridos, defecto=0, minimo=0)
+    clave_str = _construir_clave_partida(n_limpio, clave_partida) if clave_partida else ""
+    det_limpio = limpiar_texto_base(detalle)[:240]
+    ahora_utc = obtener_timestamp_utc()
+
+    with _LOCK_DB_MURPHY_P6:
+        conn = _abrir_conexion_murphy_p6()
+        try:
+            _crear_esquema_murphy_p6(conn)
+            actual_row = conn.execute(
+                "SELECT * FROM records_nivel_p6 WHERE nivel_numero = ?;",
+                (n_limpio,),
+            ).fetchone()
+
+            if actual_row is None:
+                veces_jugado = 1
+                veces_completado = 1 if res_limpio == "completado" else 0
+                veces_derrota = 1 if res_limpio == "derrota" else 0
+                mejor_mov = movs_limpios if res_limpio == "completado" and movs_limpios > 0 else None
+                menor_dur = dur_limpia if res_limpio == "completado" and dur_limpia > 0 else None
+                conn.execute(
+                    """
+                    INSERT INTO records_nivel_p6 (
+                        nivel_numero,
+                        titulo_nivel,
+                        veces_jugado,
+                        veces_completado,
+                        veces_derrota,
+                        mejor_movimientos,
+                        menor_duracion_seg,
+                        ultimo_resultado,
+                        actualizado_utc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        n_limpio,
+                        titulo,
+                        veces_jugado,
+                        veces_completado,
+                        veces_derrota,
+                        mejor_mov,
+                        menor_dur,
+                        res_limpio,
+                        ahora_utc,
+                    ),
+                )
+            else:
+                veces_jugado = int(actual_row["veces_jugado"]) + 1
+                veces_completado = int(actual_row["veces_completado"]) + (
+                    1 if res_limpio == "completado" else 0
+                )
+                veces_derrota = int(actual_row["veces_derrota"]) + (
+                    1 if res_limpio == "derrota" else 0
+                )
+
+                mejor_mov_prev = actual_row["mejor_movimientos"]
+                mejor_mov = int(mejor_mov_prev) if mejor_mov_prev is not None else None
+                if res_limpio == "completado" and movs_limpios > 0:
+                    if mejor_mov is None or movs_limpios < mejor_mov:
+                        mejor_mov = movs_limpios
+
+                menor_dur_prev = actual_row["menor_duracion_seg"]
+                menor_dur = float(menor_dur_prev) if menor_dur_prev is not None else None
+                if res_limpio == "completado" and dur_limpia > 0:
+                    if menor_dur is None or dur_limpia < menor_dur:
+                        menor_dur = dur_limpia
+
+                conn.execute(
+                    """
+                    UPDATE records_nivel_p6
+                    SET titulo_nivel = ?,
+                        veces_jugado = ?,
+                        veces_completado = ?,
+                        veces_derrota = ?,
+                        mejor_movimientos = ?,
+                        menor_duracion_seg = ?,
+                        ultimo_resultado = ?,
+                        actualizado_utc = ?
+                    WHERE nivel_numero = ?;
+                    """,
+                    (
+                        titulo,
+                        veces_jugado,
+                        veces_completado,
+                        veces_derrota,
+                        mejor_mov,
+                        menor_dur,
+                        res_limpio,
+                        ahora_utc,
+                        n_limpio,
+                    ),
+                )
+
+            cur = conn.execute(
+                """
+                INSERT INTO historial_resultados_p6 (
+                    clave_partida,
+                    nivel_numero,
+                    titulo_nivel,
+                    resultado,
+                    movimientos,
+                    duracion_seg,
+                    infotrones_recolectados,
+                    infotrones_requeridos,
+                    detalle,
+                    registrado_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    clave_str,
+                    n_limpio,
+                    titulo,
+                    res_limpio,
+                    movs_limpios,
+                    dur_limpia,
+                    inf_rec,
+                    inf_req,
+                    det_limpio,
+                    ahora_utc,
+                ),
+            )
+            evento_id = int(cur.lastrowid)
+
+            exceso_hist = conn.execute(
+                "SELECT COUNT(*) FROM historial_resultados_p6;"
+            ).fetchone()[0] - MAX_HISTORIAL_RESULTADOS
+            if exceso_hist > 0:
+                conn.execute(
+                    """
+                    DELETE FROM historial_resultados_p6
+                    WHERE id IN (
+                        SELECT id FROM historial_resultados_p6
+                        ORDER BY id ASC
+                        LIMIT ?
+                    );
+                    """,
+                    (int(exceso_hist),),
+                )
+
+            record_actualizado = conn.execute(
+                "SELECT * FROM records_nivel_p6 WHERE nivel_numero = ?;",
+                (n_limpio,),
+            ).fetchone()
+            conn.commit()
+        finally:
+            conn.close()
+
+    record_dict = asdict(
+        RecordNivelSupaplex(
+            nivel_numero=int(record_actualizado["nivel_numero"]),
+            titulo_nivel=str(record_actualizado["titulo_nivel"]),
+            veces_jugado=int(record_actualizado["veces_jugado"]),
+            veces_completado=int(record_actualizado["veces_completado"]),
+            veces_derrota=int(record_actualizado["veces_derrota"]),
+            mejor_movimientos=(
+                int(record_actualizado["mejor_movimientos"])
+                if record_actualizado["mejor_movimientos"] is not None
+                else None
+            ),
+            menor_duracion_seg=(
+                float(record_actualizado["menor_duracion_seg"])
+                if record_actualizado["menor_duracion_seg"] is not None
+                else None
+            ),
+            ultimo_resultado=str(record_actualizado["ultimo_resultado"]),
+            actualizado_utc=str(record_actualizado["actualizado_utc"]),
+        )
+    )
+
+    escribir_evento_log(
+        mensaje=(
+            f"Resultado registrado nivel={n_limpio} resultado={res_limpio} "
+            f"movs={movs_limpios} dur={dur_limpia}s"
+        ),
+        nivel="INFO",
+        categoria="RECORD_P6",
+        metadatos={"evento_id": evento_id, "nivel_numero": n_limpio, "resultado": res_limpio},
+    )
+
+    return {
+        "evento_id": evento_id,
+        "record": record_dict,
+        "registrado_utc": ahora_utc,
+    }
+
+
+def consultar_estadisticas_y_records_p6(
+    limite_historial: int = DEFAULT_LIMITE_CONSULTA_P6,
+) -> Dict[str, Any]:
+    """Consulta records por nivel, historial reciente y totales globales."""
+    lim_seguro = parsear_entero_seguro(
+        limite_historial, defecto=DEFAULT_LIMITE_CONSULTA_P6, minimo=1, maximo=MAX_HISTORIAL_RESULTADOS
+    )
+
+    with _LOCK_DB_MURPHY_P6:
+        conn = _abrir_conexion_murphy_p6()
+        try:
+            _crear_esquema_murphy_p6(conn)
+            filas_rec = conn.execute(
+                "SELECT * FROM records_nivel_p6 ORDER BY nivel_numero ASC;"
+            ).fetchall()
+            filas_hist = conn.execute(
+                "SELECT * FROM historial_resultados_p6 ORDER BY id DESC LIMIT ?;",
+                (lim_seguro,),
+            ).fetchall()
+            tot_hist = int(
+                conn.execute("SELECT COUNT(*) FROM historial_resultados_p6;").fetchone()[0]
+            )
+            tot_part = int(
+                conn.execute("SELECT COUNT(*) FROM partidas_guardadas_p6;").fetchone()[0]
+            )
+        finally:
+            conn.close()
+
+    records: List[Dict[str, Any]] = []
+    suma_jugados = 0
+    suma_completados = 0
+    suma_derrotas = 0
+
+    for r in filas_rec:
+        vj = int(r["veces_jugado"])
+        vc = int(r["veces_completado"])
+        vd = int(r["veces_derrota"])
+        suma_jugados += vj
+        suma_completados += vc
+        suma_derrotas += vd
+        records.append(
+            {
+                "nivel_numero": int(r["nivel_numero"]),
+                "titulo_nivel": str(r["titulo_nivel"]),
+                "desbloqueado": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+                "veces_jugado": vj,
+                "veces_completado": vc,
+                "veces_derrota": vd,
+                "mejor_movimientos": (
+                    int(r["mejor_movimientos"]) if r["mejor_movimientos"] is not None else None
+                ),
+                "menor_duracion_seg": (
+                    float(r["menor_duracion_seg"]) if r["menor_duracion_seg"] is not None else None
+                ),
+                "ultimo_resultado": str(r["ultimo_resultado"]),
+                "actualizado_utc": str(r["actualizado_utc"]),
+            }
+        )
+
+    historial: List[Dict[str, Any]] = [
+        {
+            "id": int(h["id"]),
+            "clave_partida": str(h["clave_partida"]),
+            "nivel_numero": int(h["nivel_numero"]),
+            "titulo_nivel": str(h["titulo_nivel"]),
+            "resultado": str(h["resultado"]),
+            "movimientos": int(h["movimientos"]),
+            "duracion_seg": float(h["duracion_seg"]),
+            "infotrones_recolectados": int(h["infotrones_recolectados"]),
+            "infotrones_requeridos": int(h["infotrones_requeridos"]),
+            "detalle": str(h["detalle"]),
+            "registrado_utc": str(h["registrado_utc"]),
+        }
+        for h in filas_hist
+    ]
+
+    return {
+        "parte": PARTE_SEXTA,
+        "total_partes": TOTAL_PARTES_ACTUALIZADO,
+        "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+        "resumen_global": {
+            "total_partidas_guardadas": tot_part,
+            "total_eventos_historial": tot_hist,
+            "total_partidas_jugadas": suma_jugados,
+            "total_victorias": suma_completados,
+            "total_derrotas": suma_derrotas,
+        },
+        "records_por_nivel": records,
+        "historial_reciente": historial,
+    }
+
+
+ESTADO_MURPHY_P6: ResumenPersistenciaParte6 = inicializar_base_murphy_p6()
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 6 (GUARDAR/CARGAR PARTIDAS, RECORDS Y PWA/APK)
+# ==============================================================================
+
+@app.route("/parte-6", methods=["GET"])
+@app.route("/juego/persistencia/estado", methods=["GET"])
+def ruta_persistencia_estado_parte_6():
+    """Devuelve estado de SQLite, partidas guardadas y records de la Parte 6."""
+    estado_db = inicializar_base_murphy_p6()
+    partidas = listar_partidas_guardadas_p6(limite=20)
+    stats = consultar_estadisticas_y_records_p6(limite_historial=20)
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEXTA,
+            "total_partes": TOTAL_PARTES_ACTUALIZADO,
+            "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            "base_datos": asdict(estado_db),
+            "partidas_recientes": partidas,
+            "estadisticas": stats,
+            "rutas_parte_6": [
+                "/parte-6",
+                "/juego/persistencia/estado",
+                "/juego/partida/guardar",
+                "/juego/partida/cargar",
+                "/juego/records",
+                "/juego/instalacion-apk",
+            ],
+        }
+    )
+
+
+@app.route("/juego/partida/guardar", methods=["POST"])
+def ruta_guardar_partida_parte_6():
+    """Guarda un tablero enviado o inicia/guarda un nivel en SQLite."""
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        datos = {}
+
+    clave = datos.get("clave_partida")
+    estado_nivel = datos.get("estado_nivel")
+
+    if isinstance(datos.get("tablero"), dict):
+        tablero = clonar_estado_tablero(datos.get("tablero"))
+    else:
+        nivel_num = parsear_entero_seguro(datos.get("nivel"), defecto=1, minimo=1)
+        _, tablero = cargar_tablero_nivel_supaplex(nivel_num)
+
+    guardado = guardar_partida_en_sqlite_p6(
+        tablero=tablero,
+        clave_partida=clave,
+        estado_nivel=estado_nivel,
+    )
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEXTA,
+            "guardado": guardado,
+        }
+    )
+
+
+@app.route("/juego/partida/cargar", methods=["GET", "POST"])
+def ruta_cargar_partida_parte_6():
+    """Carga una partida guardada desde SQLite o crea un nivel nuevo si no existe."""
+    clave = None
+    nivel_num: Optional[int] = None
+
+    if request.method == "POST":
+        datos = request.get_json(silent=True)
+        if isinstance(datos, dict):
+            clave = datos.get("clave_partida")
+            if "nivel" in datos:
+                nivel_num = parsear_entero_seguro(datos.get("nivel"), defecto=1, minimo=1)
+    else:
+        clave = request.args.get("clave_partida")
+        if "nivel" in request.args:
+            nivel_num = parsear_entero_seguro(request.args.get("nivel"), defecto=1, minimo=1)
+
+    cargada = cargar_partida_desde_sqlite_p6(clave_partida=clave, nivel_numero=nivel_num)
+    if cargada is not None:
+        return _responder_json(
+            {
+                "estado": "ok",
+                "parte": PARTE_SEXTA,
+                "desde_sqlite": True,
+                "partida": cargada,
+            }
+        )
+
+    nivel_fallback = nivel_num if nivel_num is not None else 1
+    definicion, tablero_nuevo = cargar_tablero_nivel_supaplex(nivel_fallback)
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEXTA,
+            "desde_sqlite": False,
+            "mensaje": "No habia partida guardada previa; se cargo el nivel fresco.",
+            "nivel": asdict(definicion),
+            "tablero": asdict(tablero_nuevo),
+        }
+    )
+
+
+@app.route("/juego/records", methods=["GET", "POST"])
+def ruta_records_parte_6():
+    """Consulta o registra resultados y records por nivel en SQLite."""
+    if request.method == "POST":
+        datos = request.get_json(silent=True)
+        if not isinstance(datos, dict):
+            return _responder_json(
+                {
+                    "estado": "error",
+                    "codigo": 400,
+                    "parte": PARTE_SEXTA,
+                    "mensaje": "Debes enviar un objeto JSON con los datos del resultado.",
+                },
+                codigo_http=400,
+            )
+
+        res = registrar_resultado_y_record_p6(
+            nivel_numero=datos.get("nivel", datos.get("nivel_numero", 1)),
+            resultado=str(datos.get("resultado", "en_curso")),
+            movimientos=parsear_entero_seguro(datos.get("movimientos"), defecto=0, minimo=0),
+            duracion_seg=float(datos.get("duracion_seg", 0.0) or 0.0),
+            infotrones_recolectados=parsear_entero_seguro(
+                datos.get("infotrones_recolectados"), defecto=0, minimo=0
+            ),
+            infotrones_requeridos=parsear_entero_seguro(
+                datos.get("infotrones_requeridos"), defecto=0, minimo=0
+            ),
+            clave_partida=datos.get("clave_partida"),
+            detalle=str(datos.get("detalle", "")),
+        )
+        return _responder_json(
+            {
+                "estado": "ok",
+                "parte": PARTE_SEXTA,
+                "registro": res,
+            }
+        )
+
+    limite = parsear_entero_seguro(
+        request.args.get("limite", str(DEFAULT_LIMITE_CONSULTA_P6)),
+        defecto=DEFAULT_LIMITE_CONSULTA_P6,
+        minimo=1,
+        maximo=MAX_HISTORIAL_RESULTADOS,
+    )
+    stats = consultar_estadisticas_y_records_p6(limite_historial=limite)
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEXTA,
+            "estadisticas": stats,
+        }
+    )
+
+
+@app.route("/juego/instalacion-apk", methods=["GET"])
+def ruta_instalacion_apk_parte_6():
+    """Expone el estado del flujo PWA y los pasos para empaquetar/instalar APK."""
+    apk_local = STATIC_DIR / "murphy_supaplex.apk"
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_SEXTA,
+            "total_partes": TOTAL_PARTES_ACTUALIZADO,
+            "proyecto": PROYECTO_NOMBRE,
+            "todos_niveles_desbloqueados": TODOS_LOS_NIVELES_DESBLOQUEADOS,
+            "manifiesto_pwa": "/manifest.json",
+            "apk_en_static": {
+                "ruta_relativa": "static/murphy_supaplex.apk",
+                "existe_actualmente": apk_local.exists(),
+                "tamano_bytes": int(apk_local.stat().st_size) if apk_local.exists() else 0,
+            },
+            "flujo_instalacion": [
+                "1. Desplegar el juego web en el sitio/servidor.",
+                "2. Verificar /manifest.json y la interfaz grafica (Partes 7 y 8).",
+                "3. Empaquetar la URL/web como instalador APK para Android y colocar murphy_supaplex.apk en static/ o en el enlace de descarga del portal.",
+                "4. Abrir el portal desde el telefono de tu papa, descargar/instalar y jugar con todos los niveles abiertos.",
+            ],
+        }
+    )
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
