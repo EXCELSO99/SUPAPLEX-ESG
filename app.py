@@ -1745,6 +1745,356 @@ def ruta_fisica_tick_parte_3():
             "resultado_fisica": asdict(resultado),
         }
     )
+# ==============================================================================
+# MURPHY-CORE (SUPAPLEX RETRO CLONE) - PARTE 4 DE 7
+# ==============================================================================
+# Comportamiento de enemigos clasicos (Snik Snak y Electron), giro y
+# patrullaje sobre celdas libres, colision directa con Murphy, apertura
+# automatica de la salida al alcanzar los Infotrones requeridos, evaluacion
+# de victoria/derrota y avance integrado de turno (Murphy + Enemigos + Fisica).
+#
+# Insercion: ARRIBA del bloque `if __name__ == "__main__":` de `app.py`
+# (sin repetir `if __name__`).
+# ==============================================================================
+
+PARTE_CUARTA: int = 4
+
+ORDEN_SENTIDO_HORARIO: Tuple[str, ...] = ("UP", "RIGHT", "DOWN", "LEFT")
+ORDEN_SENTIDO_ANTIHORARIO: Tuple[str, ...] = ("UP", "LEFT", "DOWN", "RIGHT")
+
+
+@dataclass
+class ResultadoTurnoEnemigos:
+    enemigos_evaluados: int
+    enemigos_movidos: int
+    murphy_eliminado_por_enemigo: bool
+    detalles_movimiento: List[Dict[str, Any]]
+
+
+@dataclass
+class ResultadoTurnoCompletoSupaplex:
+    ok: bool
+    estado_nivel: str
+    accion_murphy: Dict[str, Any]
+    resultado_enemigos: Dict[str, Any]
+    resultado_fisica: Dict[str, Any]
+    salida_abierta: bool
+    nivel_completado: bool
+    murphy_vivo: bool
+    resumen_turno: str
+    tablero: Dict[str, Any]
+
+
+def _rotar_direccion(direccion_actual: str, sentido: str, pasos_rotacion: int = 1) -> str:
+    """Rota una direccion cardinal en sentido horario o antihorario."""
+    base = normalizar_direccion_murphy(direccion_actual) or "RIGHT"
+    ciclo = ORDEN_SENTIDO_HORARIO if str(sentido).upper() == "HORARIO" else ORDEN_SENTIDO_ANTIHORARIO
+    idx = ciclo.index(base) if base in ciclo else 0
+    return ciclo[(idx + pasos_rotacion) % len(ciclo)]
+
+
+def _candidatos_direccion_enemigo(enemigo: Dict[str, Any]) -> List[str]:
+    """Genera el orden de direcciones a probar para Snik Snak o Electron."""
+    tipo = str(enemigo.get("tipo") or CELDA_SNIK_SNAK)
+    dir_actual = normalizar_direccion_murphy(enemigo.get("direccion")) or "LEFT"
+    giro_pref = str(enemigo.get("giro_preferido") or "").upper()
+
+    if not giro_pref:
+        giro_pref = "ANTIHORARIO" if tipo == CELDA_SNIK_SNAK else "HORARIO"
+
+    # En Supaplex, Snik Snak tiende a girar a la izquierda y Electron a la derecha
+    primer_giro = _rotar_direccion(dir_actual, giro_pref, 1)
+    opuesto = _rotar_direccion(dir_actual, giro_pref, 3)
+    reversa = _rotar_direccion(dir_actual, giro_pref, 2)
+
+    candidatos: List[str] = []
+    for d in (primer_giro, dir_actual, opuesto, reversa):
+        if d not in candidatos:
+            candidatos.append(d)
+    return candidatos
+
+
+def _actualizar_estado_salida_tablero(tablero: EstadoTableroSupaplex) -> bool:
+    """Abre la salida si se cumple el requisito de Infotrones recolectados."""
+    if tablero.infotrones_recolectados >= tablero.infotrones_requeridos:
+        tablero.salida_abierta = True
+    return tablero.salida_abierta
+
+
+def _evaluar_estado_global_nivel(tablero: EstadoTableroSupaplex) -> str:
+    """Devuelve el estado actual del nivel ('completado', 'derrota', 'en_curso')."""
+    if tablero.salida_alcanzada:
+        return "completado"
+    if not tablero.murphy_vivo:
+        return "derrota"
+    return "en_curso"
+
+
+def ejecutar_paso_enemigos_tablero(
+    tablero: EstadoTableroSupaplex,
+) -> ResultadoTurnoEnemigos:
+    """Mueve los enemigos activos sobre celdas vacias y detecta colision con Murphy."""
+    if not tablero.murphy_vivo or tablero.salida_alcanzada:
+        return ResultadoTurnoEnemigos(
+            enemigos_evaluados=len(tablero.enemigos),
+            enemigos_movidos=0,
+            murphy_eliminado_por_enemigo=False,
+            detalles_movimiento=[],
+        )
+
+    evaluados = 0
+    movidos = 0
+    murphy_muerto = False
+    detalles: List[Dict[str, Any]] = []
+
+    for enemigo in tablero.enemigos:
+        if not bool(enemigo.get("vivo", True)):
+            continue
+
+        evaluados += 1
+        tipo = str(enemigo.get("tipo") or CELDA_SNIK_SNAK)
+        r_act = parsear_entero_seguro(enemigo.get("fila"), defecto=0, minimo=0)
+        c_act = parsear_entero_seguro(enemigo.get("columna"), defecto=0, minimo=0)
+
+        # Verificar si la celda actual del enemigo fue sobreescrita por gravedad/fisica
+        celda_en_pos = obtener_celda_segura(tablero.grilla, r_act, c_act)
+        if celda_en_pos != tipo:
+            enemigo["vivo"] = False
+            detalles.append(
+                {
+                    "id_enemigo": enemigo.get("id_enemigo"),
+                    "tipo": tipo,
+                    "estado": "eliminado_por_entorno",
+                    "fila": r_act,
+                    "columna": c_act,
+                }
+            )
+            continue
+
+        cooldown = parsear_entero_seguro(enemigo.get("cooldown_paso"), defecto=0, minimo=0)
+        if cooldown > 0:
+            enemigo["cooldown_paso"] = cooldown - 1
+            detalles.append(
+                {
+                    "id_enemigo": enemigo.get("id_enemigo"),
+                    "tipo": tipo,
+                    "estado": "espera_cooldown",
+                    "fila": r_act,
+                    "columna": c_act,
+                }
+            )
+            continue
+
+        movido_este = False
+        for cand_dir in _candidatos_direccion_enemigo(enemigo):
+            dr, dc = DELTAS_DIRECCION[cand_dir]
+            r_sig, c_sig = r_act + dr, c_act + dc
+            if not dentro_de_tablero(r_sig, c_sig, tablero.filas, tablero.columnas):
+                continue
+
+            celda_sig = obtener_celda_segura(tablero.grilla, r_sig, c_sig)
+            if celda_sig == CELDA_MURPHY or (
+                tablero.murphy_vivo and tablero.murphy_fila == r_sig and tablero.murphy_col == c_sig
+            ):
+                establecer_celda_segura(tablero.grilla, r_act, c_act, CELDA_VACIO)
+                establecer_celda_segura(tablero.grilla, r_sig, c_sig, tipo)
+                enemigo["fila"] = r_sig
+                enemigo["columna"] = c_sig
+                enemigo["direccion"] = cand_dir
+                tablero.murphy_vivo = False
+                tablero.mensaje_estado = f"Un enemigo ({tipo}) atrapo a Murphy."
+                murphy_muerto = True
+                movidos += 1
+                movido_este = True
+                detalles.append(
+                    {
+                        "id_enemigo": enemigo.get("id_enemigo"),
+                        "tipo": tipo,
+                        "estado": "atrapo_a_murphy",
+                        "desde": [r_act, c_act],
+                        "hacia": [r_sig, c_sig],
+                        "direccion": cand_dir,
+                    }
+                )
+                break
+
+            if celda_sig == CELDA_VACIO:
+                establecer_celda_segura(tablero.grilla, r_act, c_act, CELDA_VACIO)
+                establecer_celda_segura(tablero.grilla, r_sig, c_sig, tipo)
+                enemigo["fila"] = r_sig
+                enemigo["columna"] = c_sig
+                enemigo["direccion"] = cand_dir
+                enemigo["cooldown_paso"] = 1 if tipo == CELDA_SNIK_SNAK else 0
+                movidos += 1
+                movido_este = True
+                detalles.append(
+                    {
+                        "id_enemigo": enemigo.get("id_enemigo"),
+                        "tipo": tipo,
+                        "estado": "avanza",
+                        "desde": [r_act, c_act],
+                        "hacia": [r_sig, c_sig],
+                        "direccion": cand_dir,
+                    }
+                )
+                break
+
+        if not movido_este:
+            detalles.append(
+                {
+                    "id_enemigo": enemigo.get("id_enemigo"),
+                    "tipo": tipo,
+                    "estado": "bloqueado",
+                    "fila": r_act,
+                    "columna": c_act,
+                }
+            )
+
+        if murphy_muerto:
+            break
+
+    return ResultadoTurnoEnemigos(
+        enemigos_evaluados=evaluados,
+        enemigos_movidos=movidos,
+        murphy_eliminado_por_enemigo=murphy_muerto,
+        detalles_movimiento=detalles,
+    )
+
+
+def ejecutar_turno_completo_supaplex(
+    tablero: EstadoTableroSupaplex,
+    direccion_raw: Any,
+    ticks_fisica: int = 2,
+) -> ResultadoTurnoCompletoSupaplex:
+    """Ejecuta un ciclo completo: accion de Murphy -> gravedad/fisica -> enemigos -> gravedad."""
+    _actualizar_estado_salida_tablero(tablero)
+    res_murphy = ejecutar_paso_murphy(tablero, direccion_raw)
+    _actualizar_estado_salida_tablero(tablero)
+
+    res_fisica_1 = ejecutar_tick_fisico_tablero(tablero, pasos=ticks_fisica)
+    _actualizar_estado_salida_tablero(tablero)
+
+    res_enemigos = ejecutar_paso_enemigos_tablero(tablero)
+    _actualizar_estado_salida_tablero(tablero)
+
+    res_fisica_2 = ejecutar_tick_fisico_tablero(tablero, pasos=1)
+    _actualizar_estado_salida_tablero(tablero)
+
+    fisica_combinada = {
+        "ticks_ejecutados": int(res_fisica_1.ticks_ejecutados) + int(res_fisica_2.ticks_ejecutados),
+        "hubo_cambios": bool(res_fisica_1.hubo_cambios or res_fisica_2.hubo_cambios),
+        "zonks_movidos": int(res_fisica_1.zonks_movidos) + int(res_fisica_2.zonks_movidos),
+        "infotrones_movidos": int(res_fisica_1.infotrones_movidos) + int(res_fisica_2.infotrones_movidos),
+        "aplastamientos_enemigos": int(res_fisica_1.aplastamientos_enemigos)
+        + int(res_fisica_2.aplastamientos_enemigos),
+        "murphy_aplastado": bool(res_fisica_1.murphy_aplastado or res_fisica_2.murphy_aplastado),
+        "eventos": list(res_fisica_1.eventos) + list(res_fisica_2.eventos),
+    }
+
+    estado_nivel = _evaluar_estado_global_nivel(tablero)
+    if estado_nivel == "completado":
+        resumen = f"Nivel {tablero.nivel_numero} completado en {tablero.movimientos} movimientos."
+    elif estado_nivel == "derrota":
+        resumen = f"Turno finalizado con derrota: {tablero.mensaje_estado}"
+    else:
+        resumen = (
+            f"Turno OK | Movs={tablero.movimientos} | "
+            f"Infotrones={tablero.infotrones_recolectados}/{tablero.infotrones_requeridos} | "
+            f"Salida={'ABIERTA' if tablero.salida_abierta else 'CERRADA'}"
+        )
+
+    return ResultadoTurnoCompletoSupaplex(
+        ok=bool(res_murphy.ok or res_enemigos.enemigos_movidos > 0 or fisica_combinada["hubo_cambios"]),
+        estado_nivel=estado_nivel,
+        accion_murphy=asdict(res_murphy),
+        resultado_enemigos=asdict(res_enemigos),
+        resultado_fisica=fisica_combinada,
+        salida_abierta=tablero.salida_abierta,
+        nivel_completado=tablero.salida_alcanzada,
+        murphy_vivo=tablero.murphy_vivo,
+        resumen_turno=resumen,
+        tablero=asdict(tablero),
+    )
+
+
+# ==============================================================================
+# RUTAS HTTP DE LA PARTE 4 (ENEMIGOS, SALIDA Y TURNO INTEGRADO)
+# ==============================================================================
+
+@app.route("/parte-4", methods=["GET"])
+@app.route("/juego/enemigos/estado", methods=["GET"])
+def ruta_enemigos_estado_parte_4():
+    """Devuelve reglas de enemigos clasicos y rutas del turno integrado."""
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_CUARTA,
+            "total_partes": TOTAL_PARTES,
+            "enemigos_soportados": list(ENEMIGOS_MOVILES),
+            "sentidos_giro": {
+                CELDA_SNIK_SNAK: "ANTIHORARIO",
+                CELDA_ELECTRON: "HORARIO",
+            },
+            "rutas_parte_4": [
+                "/parte-4",
+                "/juego/enemigos/estado",
+                "/juego/turno",
+            ],
+        }
+    )
+
+
+@app.route("/juego/turno", methods=["POST", "GET"])
+def ruta_turno_integrado_parte_4():
+    """Ejecuta un turno integrado de Supaplex sobre un tablero enviado o base."""
+    direccion = "RIGHT"
+    ticks_fisica = 2
+    tablero_dict: Optional[Dict[str, Any]] = None
+    lineas_mapa: Optional[List[str]] = None
+
+    if request.method == "POST":
+        datos = request.get_json(silent=True)
+        if isinstance(datos, dict):
+            direccion = str(datos.get("direccion") or "RIGHT")
+            ticks_fisica = parsear_entero_seguro(datos.get("ticks_fisica"), defecto=2, minimo=1, maximo=32)
+            if isinstance(datos.get("tablero"), dict):
+                tablero_dict = datos.get("tablero")
+            elif isinstance(datos.get("mapa"), list):
+                lineas_mapa = [str(x) for x in datos.get("mapa")]
+            elif isinstance(datos.get("mapa"), str):
+                lineas_mapa = datos.get("mapa").splitlines()
+    else:
+        direccion = str(request.args.get("direccion") or "RIGHT")
+        ticks_fisica = parsear_entero_seguro(request.args.get("ticks_fisica"), defecto=2, minimo=1, maximo=32)
+
+    if tablero_dict is not None:
+        tablero = clonar_estado_tablero(tablero_dict)
+    else:
+        mapa_turno = lineas_mapa or [
+            "##############",
+            "#M..:*..O..*E#",
+            "#..:::...S...#",
+            "#.....*..O.X.#",
+            "##############",
+        ]
+        tablero = construir_estado_tablero_desde_mapa(
+            lineas_mapa=mapa_turno,
+            nivel_numero=1,
+            titulo_nivel="Turno Integrado Parte 4",
+        )
+
+    turno = ejecutar_turno_completo_supaplex(
+        tablero=tablero,
+        direccion_raw=direccion,
+        ticks_fisica=ticks_fisica,
+    )
+    return _responder_json(
+        {
+            "estado": "ok",
+            "parte": PARTE_CUARTA,
+            "turno": asdict(turno),
+        }
+    )
 
 if __name__ == "__main__":
     puerto_arranque = parsear_entero_seguro(
